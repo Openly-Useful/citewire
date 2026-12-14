@@ -150,11 +150,10 @@ export function serve({assets,reportKey,providers,upstream,clock,ledger,origin,r
       if (typeof measure!=='boolean') invalid();
       if (busy>=2) { await ledger.observe(clock(),true); invalid(429); }
       busy++;
-      let outcome;
+      let result, outcome;
       try {
-        const result=await search(input,upstream,holds,()=>clock().getTime());
+        result=await search(input,upstream,holds,()=>clock().getTime());
         outcome=result.items.length ? 'success' : 'empty';
-        return json(result);
       } catch (error) {
         if (error.status===502 || error.status===429) outcome='error';
         throw error;
@@ -165,6 +164,8 @@ export function serve({assets,reportKey,providers,upstream,clock,ledger,origin,r
           try { await ledger.record({kind:'search',provider:input.provider,outcome},dayOf(clock())); } catch {}
         }
       }
+      // A serverless host may suspend work as soon as the response ends.
+      return json(result);
     } catch (error) {
       req.resume();
       const status=Number.isInteger(error.status) && error.status>=400 && error.status<=599 ? error.status : 500;
