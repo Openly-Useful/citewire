@@ -139,6 +139,11 @@ Registry entry has the expected name, version, repository, npm package, and
 stdio transport. Then create the GitHub Release from the existing tag using the
 matching changelog section.
 
+After publication, update the [distribution ledger](distribution.md). Verify
+each public URL and date, compare the Node.js requirement with the published
+package and check that the registry points to the correct npm version. Keep
+catalog submissions separate from verified listings.
+
 ## Recovery and rollback
 
 npm packages are immutable. Do not try to overwrite a bad artifact. Deprecate
