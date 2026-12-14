@@ -6,11 +6,13 @@
 // each provider module stand alone. The shapes are identical to the core's
 // toolJson / toolError so results drop straight onto the MCP wire.
 
+import { ProviderError } from '../provider-error.js';
+
 const PROJECT_URL = 'https://github.com/Openly-Useful/citewire';
 
 export function citewireUserAgent(mailto) {
   const contact = mailto ? `; mailto:${mailto}` : '';
-  return `citewire/0.2.0 (+${PROJECT_URL}${contact})`;
+  return `citewire/0.3.0 (+${PROJECT_URL}${contact})`;
 }
 
 const USER_AGENT = citewireUserAgent();
@@ -60,7 +62,7 @@ export async function fetchJson(url, { fetchImpl, timeoutMs = 15000, headers } =
 export async function fetchText(url, { fetchImpl, timeoutMs = 15000, headers } = {}) {
   const doFetch = fetchImpl || globalThis.fetch;
   if (typeof doFetch !== 'function') {
-    throw new Error('no fetch implementation available (Node >= 18 required)');
+    throw new Error('no fetch implementation available (Node >= 22.13 required)');
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -70,11 +72,8 @@ export async function fetchText(url, { fetchImpl, timeoutMs = 15000, headers } =
       headers: { 'User-Agent': USER_AGENT, ...(headers || {}) },
     });
     if (!res.ok) {
-      const retryAfter = res.headers?.get?.('retry-after');
-      const retryNote = retryAfter ? `; retry after ${retryAfter}` : '';
-      throw new Error(
-        `request failed: ${res.status} ${res.statusText || ''}${retryNote}`.trim(),
-      );
+      await res.body?.cancel?.().catch(() => {});
+      throw new ProviderError(res);
     }
     return await res.text();
   } finally {

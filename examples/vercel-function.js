@@ -4,7 +4,7 @@
 // POST /api/mcp. The server is built once at module scope and reused across
 // invocations; createHttpHandler reads the pre-parsed req.body Vercel provides.
 //
-//   package.json needs: { "type": "module", "dependencies": { "citewire": "^0.2.0" } }
+//   package.json needs: { "type": "module", "dependencies": { "citewire": "^0.3.0" } }
 
 import { createCitewire } from 'citewire';
 import { createHttpHandler } from 'citewire/transports/http';

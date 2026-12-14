@@ -59,11 +59,11 @@ function isLoopbackHostname(hostname) {
   return normalized === 'localhost' || normalized === '127.0.0.1' || normalized === '[::1]';
 }
 
-function requestOrigin(req) {
-  const host = firstHeaderValue(getHeader(req, 'x-forwarded-host')) || firstHeaderValue(getHeader(req, 'host'));
+function requestOrigin(req, trustProxy) {
+  const host = (trustProxy && firstHeaderValue(getHeader(req, 'x-forwarded-host'))) || firstHeaderValue(getHeader(req, 'host'));
   if (!host) return undefined;
 
-  const forwardedProtocol = firstHeaderValue(getHeader(req, 'x-forwarded-proto'));
+  const forwardedProtocol = trustProxy && firstHeaderValue(getHeader(req, 'x-forwarded-proto'));
   const protocol = (forwardedProtocol || (req.socket?.encrypted || req.connection?.encrypted ? 'https' : 'http')).toLowerCase();
   if (protocol !== 'http' && protocol !== 'https') return undefined;
 
@@ -82,7 +82,10 @@ function normalizeAllowedOrigins(allowedOrigins) {
   );
 }
 
-function originIsAllowed(req, allowedOrigins, local) {
+function originIsAllowed(req, allowedOrigins, local, trustProxy) {
+  if (local && !/^(?:localhost|127[.]0[.]0[.]1|\[::1\])(?::[0-9]{1,5})?$/i.test(getHeader(req, 'host') || '')) {
+    return false;
+  }
   const value = getHeader(req, 'origin');
   // Non-browser MCP clients normally omit Origin. A present Origin is always
   // validated, which is the DNS-rebinding boundary the transport requires.
@@ -93,7 +96,7 @@ function originIsAllowed(req, allowedOrigins, local) {
   if (!origin) return false;
   if (allowedOrigins) return allowedOrigins.has(origin.origin);
   if (local) return isLoopbackHostname(origin.hostname);
-  return origin.origin === requestOrigin(req);
+  return origin.origin === requestOrigin(req, trustProxy);
 }
 
 function acceptedMediaType(header, expected) {
@@ -111,32 +114,37 @@ function isJsonContentType(header) {
   return header.split(';', 1)[0].trim().toLowerCase() === 'application/json';
 }
 
-// Collect a request body as a string. Used only when the runtime did not
-// pre-parse req.body (plain node:http). Resolves '' for an empty body.
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let data = '';
-    req.setEncoding('utf8');
-    req.on('data', (chunk) => {
-      data += chunk;
-    });
-    req.on('end', () => resolve(data));
-    req.on('error', reject);
-  });
+const MAX_BODY_BYTES = 256 * 1024;
+
+async function readBody(req) {
+  if (Number(getHeader(req, 'content-length')) > MAX_BODY_BYTES) return null;
+  if (req.body !== undefined) {
+    const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+    return Buffer.byteLength(raw) > MAX_BODY_BYTES ? null : raw;
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    const bytes = Buffer.from(chunk);
+    size += bytes.length;
+    if (size > MAX_BODY_BYTES) return null;
+    chunks.push(bytes);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 // Build the async (req, res) handler. Shared by serverless exports and runHttp.
 // Remote deployments may pass an exact allowedOrigins array for cross-origin
 // browser clients. Without one, a present Origin must match the effective
-// request origin, including x-forwarded-host/proto behind a trusted proxy.
-export function createHttpHandler(server, { allowedOrigins, local = false } = {}) {
+// request origin, using forwarded headers only when trustProxy is explicit.
+export function createHttpHandler(server, { allowedOrigins, local = false, trustProxy = false } = {}) {
   const originAllowlist = normalizeAllowedOrigins(allowedOrigins);
 
   return async function handler(req, res) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
 
-    if (!originIsAllowed(req, originAllowlist, local)) {
+    if (!originIsAllowed(req, originAllowlist, local, trustProxy === true)) {
       sendJsonError(res, 403, -32000, 'Forbidden: invalid Origin header.');
       return;
     }
@@ -167,18 +175,18 @@ export function createHttpHandler(server, { allowedOrigins, local = false } = {}
 
     // Body may arrive pre-parsed (serverless) as an object, as a JSON string,
     // or not at all (plain node:http) — in which case we read the stream.
-    let message = req.body;
-    if (message === undefined) {
+    let message;
+    try {
       const raw = await readBody(req);
-      message = raw === '' ? undefined : raw;
-    }
-    if (typeof message === 'string') {
-      try {
-        message = JSON.parse(message);
-      } catch {
-        sendJsonError(res, 400, -32700, 'Body is not valid JSON.');
+      if (raw === null) {
+        req.resume?.();
+        sendJsonError(res, 413, -32600, 'Request exceeds 256 KiB.');
         return;
       }
+      message = JSON.parse(raw);
+    } catch {
+      sendJsonError(res, 400, -32700, 'Body is not valid JSON.');
+      return;
     }
     if (message == null) {
       sendJsonError(res, 400, -32700, 'Body is not valid JSON.');
@@ -219,8 +227,8 @@ export async function runHttp(server, { port = 8722 } = {}) {
   const handler = createHttpHandler(server, { local: true });
   const httpServer = http.createServer((req, res) => {
     // Errors must never crash the process; surface them as a 500 to stderr.
-    Promise.resolve(handler(req, res)).catch((err) => {
-      process.stderr.write(`citewire http: handler error: ${err && err.stack ? err.stack : err}\n`);
+    Promise.resolve(handler(req, res)).catch(() => {
+      process.stderr.write('citewire http: handler error\n');
       if (!res.headersSent) {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.statusCode = 500;

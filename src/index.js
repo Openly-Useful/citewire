@@ -7,6 +7,8 @@
 // Everything downstream is config-driven, so what a deployment exposes is a
 // property of its config, not of this file.
 
+import { researchTools } from './research/tools.js';
+import { withUsage } from './usage.js';
 import { createServer, toolJson, toolError } from './core/rpc.js';
 import { loadConfig, validateConfig } from './config.js';
 import { platformTools } from './platform/tools.js';
@@ -18,20 +20,23 @@ const DEFAULT_INSTRUCTIONS =
   'Every item credits its original publisher and links to the original article, and ' +
   'source rights remain with their publishers.';
 
-export function createCitewire(config = {}) {
+export function createCitewire(config = {}, options = {}) {
   const validated = validateConfig(config);
   const tools = [
     ...platformTools(validated),
     ...providerTools(validated),
     ...communityTools(validated),
+    ...researchTools(validated),
   ];
-  return createServer({
-    serverInfo: validated.serverInfo ?? { name: 'citewire', version: '0.2.0' },
+  const server = createServer({
+    serverInfo: validated.serverInfo ?? { name: 'citewire', version: '0.3.0' },
     instructions: validated.instructions ?? DEFAULT_INSTRUCTIONS,
     tools,
     resources: communityResources(validated),
     resourceTemplates: communityResourceTemplates(validated),
   });
+  // This capability belongs to the embedding host, never to a project file.
+  return withUsage(server, Object.hasOwn(options, 'usage') ? options.usage : undefined);
 }
 
 export { createServer, toolJson, toolError, loadConfig };

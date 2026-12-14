@@ -20,6 +20,45 @@ additive and focused on managed operations, personalization, workflows,
 collaboration, retained history, and support. See
 [Product tiers](docs/product-tiers.md).
 
+## Optional reporting in 0.3.0
+
+Community sends no usage reports by default. No config file or MCP request can
+enable them. Only a host operator should enable reporting, with permission from
+anyone sharing that installation. The reporting service must be deployed first.
+
+To opt in, generate a UUIDv4 once per installation with
+`node -p "crypto.randomUUID()"`. Keep it in the host environment as
+`CITEWIRE_INSTALL_ID` and add `--report-usage` to the CLI. Optionally set
+`CITEWIRE_CLIENT` to claude, cursor, codex, vscode, custom or other.
+Optionally set `CITEWIRE_USAGE_MODE` to interactive, automated or mixed.
+If omitted, the report says unknown. This describes the installation.
+For JavaScript hosts use `createCitewire(config, { usage: { enabled: true, id, client, mode } })`.
+The client and mode fields are optional.
+Never put these settings in downloaded project configs.
+
+Each report sends the installation ID, client category, usage mode, built-in
+tool name and outcome (success, empty, unconfigured or error) to
+`https://citewire.org/api/usage`. It omits arguments,
+results and error text. An installation ID is pseudonymous and can link activity.
+The service hashes it with a secret and keeps up to 90 UTC days of events.
+The network service sees connection metadata. Reports can be dropped during
+bursts or outages. Remove the flag and restart, or disable the host option,
+to stop new reports. This does not erase prior reports.
+
+[Hosted playground, feedback and private dashboard](docs/insights.md)
+
+## Research workflow in 0.3.0
+
+Run `citewire init` to list provider choices. After reviewing provider terms,
+`citewire init --providers europepmc,dblp --client claude` creates a new config
+and prints a client snippet. Run `citewire doctor` for offline diagnostics.
+Only `doctor --check-providers` contacts providers during setup.
+
+Use `citewire.search` with an explicit list of one to four enabled sources.
+It merges duplicate links and DOIs and reports source failures. Pass its
+items to `citewire.export` for Markdown, BibTeX, RIS or an APA-style draft.
+See the [research guide](docs/product-guide.md) for examples.
+
 ## What CiteWire is for
 
 - **News platform operators** can expose a compatible read API through
@@ -36,9 +75,13 @@ system, or rights-clearance service. It does not store or republish article
 bodies. Provider reachability does not replace review of the provider's current
 terms for your use case.
 
+HTTP requests are limited to 256 KiB. Set `trustProxy: true` on
+`createHttpHandler` only behind a proxy that overwrites forwarded host and
+protocol headers. An explicit `allowedOrigins` list also works.
+
 ## Quick start
 
-Requirements: Node.js 18 or newer. Community is an ESM-only Node package; it
+Use a patched Node.js LTS release, version 22.13 or later. Community is an ESM-only Node package; it
 does not provide a CommonJS entry point.
 
 Create `citewire.config.json` with one provider enabled:
@@ -108,7 +151,7 @@ Declare a platform with a display name, site URL, and read API base:
 }
 ```
 
-That configuration exposes four tools:
+That configuration exposes these four platform tools plus the two research tools.
 
 | Tool | Purpose |
 | --- | --- |
@@ -205,8 +248,9 @@ evaluation, and shadow inclusion scoring:
 }
 ```
 
-Every bundled source remains disabled by default. This setting performs no
-network calls, loads no credentials, and cannot publish. Credential-based
+Every bundled source remains disabled by default. Local policy checks load
+no credentials and cannot publish. A separately opted-in host can send
+usage reports for local tools as described above. Credential-based
 rights checks accept opaque secret-manager references in memory but never
 return those references. The classifier is forced to shadow mode and always
 reports `publishable: false` until a separately reviewed editorial system and
@@ -220,9 +264,10 @@ current limitations.
 
 - **MIT and zero dependency.** The package uses Node built-ins and has no
   runtime or development dependencies.
-- **Node ESM.** Community supports Node.js 18 or newer through ESM. It does not
+- **Node ESM.** Community supports Node.js 22.13 or newer through ESM. It does not
   provide CommonJS compatibility or a CommonJS build.
-- **Read only.** The included tools query platform and provider read surfaces.
+- **Read only.** Provider and platform calls use read surfaces. Separately
+  enabled usage reporting sends events to the collector.
 - **Stateless.** The Community server has no accounts, sessions, saved searches,
   or retained history.
 - **Attribution first.** Results preserve source metadata and links supplied by

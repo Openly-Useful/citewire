@@ -3,7 +3,7 @@
 Read `PROJECT_HANDOFF.md`, `CLAUDE_CODE_LAUNCH_PROMPT.md`, and every file in
 `.claude/orchestration/` before acting.
 
-CiteWire Community is MIT licensed, zero-dependency, Node 18+ ESM,
+CiteWire Community is MIT licensed, zero-dependency, Node 22.13+ ESM,
 provider-neutral, attribution-first, and read-only at its public boundary.
 Default sources and connectors are inert until an operator explicitly enables
 them. The classifier and editorial engine are shadow-only and cannot publish.

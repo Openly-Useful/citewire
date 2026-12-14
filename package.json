@@ -1,6 +1,6 @@
 {
   "name": "citewire",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "mcpName": "io.github.Openly-Useful/citewire",
   "description": "Attribution-first MCP server for free news sources and free article APIs.",
   "license": "MIT",
@@ -18,10 +18,11 @@
     "citewire": "bin/citewire.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "test": "node --test",
+    "insights": "node apps/insights/server.js",
     "release:check": "node --test test/release-metadata.test.mjs"
   },
   "repository": {

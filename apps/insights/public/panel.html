@@ -1,0 +1,67 @@
+<section id="playground" class="shell cw-panel" aria-labelledby="cw-title">
+  <div class="cw-intro">
+    <p class="section-label">Research playground</p>
+    <h2 id="cw-title">Try a search.</h2>
+    <p>Find a paper and follow the link to its source. CiteWire sends your search to the selected provider without saving the search text. Leave out private information.</p>
+  </div>
+  <div class="cw-workspace">
+    <form id="cw-search" method="post" autocomplete="off">
+      <fieldset id="cw-controls" disabled>
+        <legend class="visually-hidden">Search research metadata</legend>
+        <div class="cw-fields">
+          <label>Source<select id="cw-provider" required></select></label>
+          <label>Keywords<input id="cw-query" type="search" placeholder="Try energy storage" maxlength="120" required spellcheck="false"></label>
+          <button type="submit" class="button button-primary">Search <span aria-hidden="true">→</span></button>
+        </div>
+        <div class="cw-examples">
+          <span>Examples</span>
+          <button type="button">Energy storage</button>
+          <button type="button">Machine learning</button>
+          <button type="button">Climate risk</button>
+        </div>
+      </fieldset>
+      <p id="cw-search-status" role="status">Checking available sources…</p>
+      <ol id="cw-results" aria-label="Research results"></ol>
+    </form>
+    <section id="cw-citations" aria-label="Export citations" hidden>
+      <div class="cw-export-fields">
+        <label>Citation format
+          <select id="cw-format" autocomplete="off">
+            <option value="markdown">Markdown</option>
+            <option value="bibtex">BibTeX</option>
+            <option value="ris">RIS</option>
+            <option value="apa">APA-style draft</option>
+          </select>
+        </label>
+        <button id="cw-copy-citations" type="button" class="button button-secondary">Copy all citations</button>
+      </div>
+      <p id="cw-attribution"></p>
+      <details id="cw-preview">
+        <summary>Preview citations</summary>
+        <textarea id="cw-citation-text" aria-label="Formatted citations" readonly rows="6" spellcheck="false" autocomplete="off"></textarea>
+      </details>
+      <p id="cw-citation-status" role="status"></p>
+    </section>
+    <noscript>Enable JavaScript to search or give feedback. The local setup guide works without it.</noscript>
+    <div class="cw-metrics">
+      <label><input type="checkbox" id="cw-measure" autocomplete="off" disabled aria-describedby="cw-notice">Share website usage</label>
+      <p id="cw-notice">Optional. A random browser ID lasts 30 days for visits, referral categories and setup actions. We also count searches by provider and outcome. We keep events for 90 days. Turn off to clear the ID and stop reporting. Community reporting stays separate.</p>
+      <p id="cw-privacy" role="status"></p>
+    </div>
+    <details id="cw-share">
+      <summary>How do you use CiteWire? <span>Optional feedback</span></summary>
+      <form id="cw-feedback" method="post" autocomplete="off">
+        <p>We keep these four answers for 90 days without a browser ID. You can send feedback even when website measurement is off.</p>
+        <fieldset id="cw-survey" disabled>
+          <legend class="visually-hidden">Your experience</legend>
+          <label>Your role<select id="cw-role" required></select></label>
+          <label>Industry<select id="cw-industry" required></select></label>
+          <label>Main use<select id="cw-workflow" required></select></label>
+          <label>What would help?<select id="cw-gap" required></select></label>
+          <button type="submit" class="button button-primary">Send feedback</button>
+        </fieldset>
+        <p id="cw-feedback-status" role="status"></p>
+      </form>
+    </details>
+  </div>
+</section>

@@ -30,7 +30,7 @@ See [Product tiers](docs/product-tiers.md) for the complete product boundary.
 
 ## Requirements
 
-- Node.js 18 or newer.
+- Patched Node.js LTS, version 22.13 or newer.
 - Git for a normal contribution workflow.
 - No install step. The repository has no runtime or development dependencies.
 

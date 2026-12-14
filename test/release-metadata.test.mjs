@@ -16,7 +16,7 @@ const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
 const support = await readFile(new URL('../SUPPORT.md', import.meta.url), 'utf8');
 
 test('release versions and MCP ownership metadata stay aligned', async () => {
-  assert.equal(packageJson.version, '0.2.0');
+  assert.equal(packageJson.version, '0.3.0');
   assert.match(packageJson.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
   assert.equal(serverJson.version, packageJson.version);
   assert.equal(serverJson.packages[0].version, packageJson.version);
