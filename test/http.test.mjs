@@ -148,8 +148,8 @@ test('request without Origin is accepted for non-browser MCP clients', async () 
   assert.ok(res.parsed()?.result, 'initialize result present');
 });
 
-test('remote handler accepts its effective origin behind a proxy', async () => {
-  const handler = createHttpHandler(makeServer());
+test('remote handler accepts its effective origin behind an explicitly trusted proxy', async () => {
+  const handler = createHttpHandler(makeServer(), { trustProxy: true });
   const req = makeReq({
     body: INITIALIZE,
     headers: {

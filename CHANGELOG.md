@@ -7,6 +7,22 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
+### Added
+
+- Add guided setup and offline configuration checks for four client formats.
+- Search multiple enabled sources with attribution and duplicate grouping.
+  Export linked results as Markdown, BibTeX, RIS or an APA-style draft.
+- Distinguish repeat research, empty searches and disabled catalogs.
+  Add optional operator-declared usage mode and local bot classification.
+- Add optional installation-level usage reports with explicit host consent.
+- Add a separate website service with opt-in analytics, a search playground,
+  voluntary feedback and an authenticated weekly dashboard.
+- Require Node 22.13 or newer. Use a current patched LTS build.
+- Limit MCP HTTP requests to 256 KiB, validate local hostnames, require
+  explicit proxy trust and suppress thrown error details in tool replies.
+
 ### Changed
 
 - The README and `citewire.org` landing page credit Openly Useful as the
@@ -65,6 +81,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Stdio and Streamable HTTP transports
 - Zero-dependency Node.js package and command-line interface
 
-[Unreleased]: https://github.com/Openly-Useful/citewire/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Openly-Useful/citewire/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Openly-Useful/citewire/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Openly-Useful/citewire/compare/d4d3b77992930486205cb6b8c43e0a771472f2be...v0.2.0
 [0.1.0]: https://github.com/Openly-Useful/citewire/tree/d4d3b77992930486205cb6b8c43e0a771472f2be

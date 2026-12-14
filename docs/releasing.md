@@ -53,10 +53,10 @@ If the owner creates a retrospective tag, it must point to the npm artifact's
 recorded source commit, `d4d3b77992930486205cb6b8c43e0a771472f2be`, and must
 not be used for publication.
 
-The coordinated release candidate is 0.2.0. It remains unpublished and untagged
-until the reviewed release commit is merged to `main`. Do not submit
-`server.json` version 0.1.0 to the MCP Registry, and do not publish 0.2.0 before
-the owner setup and release gates below are complete.
+For 0.3.0, verify the registry state before dispatching the workflow.
+Review the telemetry proposal and verify the deployed collector, privacy
+controls and rollback plan before publishing a client that points to it.
+The workflow and release gates below remain in force.
 
 ## Prepare a release
 

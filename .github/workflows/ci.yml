@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: node --test (Node ${{ matrix.node-version }})
@@ -11,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: ['18.x', '22.x']
+        node-version: ['18.x', '22.x', '24.x', '26.x']
     steps:
       - name: Checkout
         # actions/checkout v6.1.0
@@ -26,5 +29,11 @@ jobs:
       - name: Verify clean zero-dependency install
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Run tests
+      # Preserve the existing required check and every legacy regression.
+      # Only the new SQLite host requires a newer Node runtime.
+      - name: Legacy regression suite without the SQLite host
+        if: matrix.node-version == '18.x'
+        run: node --test $(find test -name '*.test.mjs' ! -name 'insights.test.mjs')
+      - name: Run complete suite
+        if: matrix.node-version != '18.x'
         run: node --test

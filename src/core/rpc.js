@@ -10,6 +10,8 @@
 // A tool is { name, description, inputSchema, handler: async (args) => result }.
 // Only the first three are ever put on the wire; the handler stays server-side.
 
+import { publicProviderError } from '../provider-error.js';
+
 const PROTOCOL_VERSION = '2025-06-18';
 
 function rpcResult(id, result) {
@@ -84,11 +86,13 @@ export function createServer({ serverInfo, instructions, tools, resources, resou
     if (!tool) return null; // unknown tool -> protocol error at the dispatch site
     try {
       return await tool.handler(args || {});
-    } catch (err) {
-      // A throwing handler must never crash the transport; surface it as a
-      // tool-level error the agent caller can read.
-      const message = err && err.message ? err.message : String(err);
-      return toolError(`tool_error: ${message}`);
+    } catch (error) {
+      // Preserve the fixed policy warning, never dynamic field paths or values.
+      if (error instanceof TypeError && error.message.includes('secret-like fields are not accepted')) {
+        return toolError('tool_error: secret-like fields are not accepted.');
+      }
+      const summary = publicProviderError(error) || 'tool execution failed';
+      return toolError('tool_error: ' + summary);
     }
   }
 

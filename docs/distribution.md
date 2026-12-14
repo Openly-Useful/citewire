@@ -82,7 +82,7 @@ when a channel requires it.
 | Repository | `https://github.com/Openly-Useful/citewire` |
 | Package | `https://www.npmjs.com/package/citewire` |
 | License | MIT |
-| Runtime | Node.js 18 or newer |
+| Runtime | Node.js 18+ for published 0.2.0. The local 0.3.0 proposal requires Node.js 22.13+ |
 | Local transport | stdio |
 | Network transport | Stateless HTTP POST when self-hosted |
 | Authentication | citewire itself requires none. Upstream provider and platform requirements remain their own. |

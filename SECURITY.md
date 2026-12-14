@@ -6,6 +6,7 @@ Security fixes are made on the latest published release line.
 
 | Version | Supported |
 | ------- | --------- |
+| 0.3.x   | Yes       |
 | 0.2.x   | Yes       |
 | 0.1.x   | Yes       |
 
