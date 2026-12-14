@@ -7,6 +7,12 @@ const run = async (server, name, args) => (await server.handle({
   jsonrpc:'2.0', id:1, method:'tools/call', params:{name,arguments:args}
 })).result;
 
+// Advance fake GDELT traffic without sleeping through the real request interval.
+let gdeltTime=Date.now();
+function gdeltClock(t) {
+  t.mock.method(Date,'now',()=>gdeltTime+=5000);
+}
+
 const query = 'offshore wind';
 const config = {providers:{
   europepmc:{enabled:true}, openalex:{enabled:true}, 'gdelt-doc':{enabled:true},
@@ -63,7 +69,8 @@ test('result order follows caller ranking, preserving DOI lineage, limits and pa
   assert.equal((await search(s,['openalex','europepmc'],{limit:1})).structuredContent.items[0].sources.length,2);
 });
 
-test('tracking variations of one news link collapse but distinct story IDs survive', async()=>{
+test('tracking variations of one news link collapse but distinct story IDs survive', async t=>{
+  gdeltClock(t);
   const s=createCitewire({...config,fetch:async url=>Response.json({articles:[
     {title:'Same',domain:'news.example',url:'https://news.example/a?id=1'+(url.includes('/context/')?'&utm_source=rss':'#top'),snippet:'secret'},
     {title:'Same',url:'https://news.example/a?id=2'},
@@ -140,7 +147,8 @@ test('unified searches do not follow redirects or parse oversized provider bodie
   assert.equal((await search(server,['europepmc'])).isError,true);
 });
 
-test('DOI and primary link aliases collapse in either order without joining conflicting DOIs', async()=>{
+test('DOI and primary link aliases collapse in either order without joining conflicting DOIs', async t=>{
+  gdeltClock(t);
   const cfg={providers:{crossref:{enabled:true,mailto:'test@example.test'},'gdelt-doc':{enabled:true}}};
   const news='https://papers.example/source?id=39';
   const s=createCitewire({...cfg,fetch:async url=>url.includes('crossref') ?
@@ -166,7 +174,8 @@ test('untrusted platform metadata cannot add unrelated fields or links to groupe
   assert.doesNotMatch(JSON.stringify(r),/private|file:/);
 });
 
-test('every accepted source URL fits the citation export budget even after URL encoding',async()=>{
+test('every accepted source URL fits the citation export budget even after URL encoding',async t=>{
+  gdeltClock(t);
   const s=createCitewire({...config,fetch:async()=>Response.json({articles:[
     {title:'Overlong',url:'https://example.test/'+'語'.repeat(300)},
     {title:'Good',url:'https://example.test/文'}]})});
@@ -182,7 +191,8 @@ test('result titles drop inline provider emphasis without deleting mathematical 
   assert.equal(hit.structuredContent.items[0].title,'Cooling at T < 10 and T > 30');
 });
 
-test('a later source linking the DOI and URL coalesces earlier results before limiting',async()=>{
+test('a later source linking the DOI and URL coalesces earlier results before limiting',async t=>{
+  gdeltClock(t);
   const link='https://journal.example/record';
   const doi='10.1200/abc';
   const server=createCitewire({...config,

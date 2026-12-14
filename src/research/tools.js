@@ -2,6 +2,8 @@ import {toolJson,toolError} from '../core/rpc.js';
 import {providerTools} from '../providers/index.js';
 import {platformTools} from '../platform/tools.js';
 import {ProviderError} from '../provider-error.js';
+import {incompleteResponse} from '../providers/util.js';
+import {originalFetch} from '../providers/request-gate.js';
 import {record,mergeRecords,text} from './records.js';
 import {formats,exportCitations} from './formats.js';
 
@@ -17,9 +19,9 @@ const readOnly={readOnlyHint:true,destructiveHint:false,idempotentHint:true};
 function bounded(upstream=globalThis.fetch) {
   return async (url,options)=>{
     const response=await upstream(url,{...options,redirect:'error'});
-    if (!response.ok) {
-      await response.body?.cancel().catch(()=>{});
-      throw new ProviderError(response);
+    if (!response.ok || incompleteResponse(response)) {
+      response.body?.cancel().catch(()=>{});
+      throw new ProviderError(response, response.ok ? 'unavailable' : 'http');
     }
     if (!response.body) throw Error('No response body');
     const chunks=[];
@@ -29,12 +31,12 @@ function bounded(upstream=globalThis.fetch) {
       if (size>2*1024*1024) throw Error('Upstream response too large');
       chunks.push(chunk);
     }
-    return new Response(Buffer.concat(chunks));
+    return new Response(Buffer.concat(chunks), {status:response.status,headers:response.headers});
   };
 }
 
 function sourceMap(config) {
-  const guarded={...config,fetch:bounded(config.fetch)};
+  const guarded={...config,fetch:bounded(config.fetch),[originalFetch]:config.fetch ?? globalThis.fetch};
   return new Map([...providerTools(guarded),...platformTools(guarded)]
     .filter(t=>keys.has(t.name)).map(t=>[keys.get(t.name),t]));
 }

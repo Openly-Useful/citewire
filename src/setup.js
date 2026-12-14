@@ -8,7 +8,7 @@ import { scheduleArxivRequest } from './providers/arxiv-limiter.js';
 import { scheduleDblpRequest } from './providers/dblp-limiter.js';
 import { citewireUserAgent } from './providers/util.js';
 
-const clients = {
+export const clients = {
   claude: 'Claude Desktop (claude_desktop_config.json)',
   cursor: 'Cursor (.cursor/mcp.json)',
   vscode: 'VS Code Copilot (mcp-config.json or workspace .mcp.json)',
@@ -82,13 +82,48 @@ async function probe(key) {
   }
 }
 
-function validEmail(email) {
+export function validEmail(email) {
   return typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
 function fail(message, code = 1) {
   console.error('citewire: ' + message);
   return code;
+}
+
+export function isClientSettings(path) {
+  return settings.includes(basename(path).toLowerCase());
+}
+
+export function safeSnippetPath(path) {
+  return ![path, executable, process.execPath].some(value => /\$\{|[\x00-\x1f\x7f]/.test(value));
+}
+
+export function readSetupConfig(path) {
+  try {
+    if (!statSync(path).isFile()) return { error: 'Choose a regular JSON file with --config.' };
+  } catch {
+    return { error: 'Cannot find or access the config. Check --config or run citewire init to create one.' };
+  }
+  let config;
+  try {
+    config = loadConfig(path);
+  } catch {
+    return { error: 'Invalid or unreadable config. Check JSON syntax and that each provider has a boolean enabled field.' };
+  }
+  if (Object.keys(config.providers ?? {}).some(key => !keys.includes(key))) {
+    return { error: 'Unknown provider in config. Match provider keys to ' + keys.join(', ') + '.' };
+  }
+  return { config };
+}
+
+export function createConfigFile(path, config) {
+  try {
+    writeFileSync(path, JSON.stringify(config, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    if (error.code === 'EEXIST') return 'Config already exists. Use citewire doctor or select another --config path.';
+    return 'Cannot create config. Choose a writable directory and a new filename with --config.';
+  }
 }
 
 export async function runSetup(opts) {
@@ -98,7 +133,7 @@ export async function runSetup(opts) {
     return fail('Choose --client ' + Object.keys(clients).join(', ') + '.', 2);
   }
   // Some clients resolve variable references even inside quoted JSON strings.
-  if (opts.client && [path, executable, process.execPath].some(value => /\$\{|[\x00-\x1f\x7f]/.test(value))) {
+  if (opts.client && !safeSnippetPath(path)) {
     return fail('Choose paths without variable references or control characters for client snippets.', 2);
   }
 
@@ -115,25 +150,15 @@ export async function runSetup(opts) {
     if (selected.includes('crossref') ? !validEmail(opts.mailto) : opts.mailto !== undefined) {
       return fail('Supply --mailto with a valid contact email only when enabling Crossref.', 2);
     }
-    if (settings.includes(basename(path).toLowerCase())) {
+    if (isClientSettings(path)) {
       return fail('Choose a new CiteWire configuration file, separate from your client settings.', 2);
     }
     config = { providers: Object.fromEntries(selected.map(key => [key, { enabled: true }])) };
     if (opts.mailto) config.providers.crossref.mailto = opts.mailto;
   } else {
-    try {
-      if (!statSync(path).isFile()) return fail('Choose a regular JSON file with --config.');
-    } catch {
-      return fail('Cannot find or access the config. Check --config or run citewire init to create one.');
-    }
-    try {
-      config = loadConfig(path);
-    } catch {
-      return fail('Invalid or unreadable config. Check JSON syntax and that each provider has a boolean enabled field.');
-    }
-    if (Object.keys(config.providers ?? {}).some(key => !keys.includes(key))) {
-      return fail('Unknown provider in config. Match provider keys to ' + keys.join(', ') + '.');
-    }
+    const loaded = readSetupConfig(path);
+    if (loaded.error) return fail(loaded.error);
+    config = loaded.config;
     const crossref = config.providers?.crossref;
     if (crossref?.enabled && !validEmail(crossref.mailto)) {
       return fail('Set providers.crossref.mailto to a valid contact email or disable Crossref.');
@@ -150,12 +175,8 @@ export async function runSetup(opts) {
   const enabled = keys.filter(key => config.providers?.[key]?.enabled);
   const report = opts.client ? console.error : console.log;
   if (init) {
-    try {
-      writeFileSync(path, JSON.stringify(config, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-    } catch (error) {
-      if (error.code === 'EEXIST') return fail('Config already exists. Use citewire doctor or select another --config path.');
-      return fail('Cannot create config. Choose a writable directory and a new filename with --config.');
-    }
+    const error = createConfigFile(path, config);
+    if (error) return fail(error);
     report('Created ' + JSON.stringify(path) + '. Run citewire doctor with the same config to check it.');
   }
   report('Node ' + process.version + '. Usage reporting is off during setup.');

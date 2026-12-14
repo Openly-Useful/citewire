@@ -7,12 +7,17 @@ import { createCitewire } from '../src/index.js';
 const providers = { 'gdelt-doc': { enabled: true } };
 const query = 'solar power';
 const args = { query, end: '2024-02-14' };
+// Let each fixture reach its own response, including after a rate limit.
+let now = Date.parse('2024-03-01T08:00:00Z');
 function host(t, fetch) {
-  t.mock.method(Date, 'now', () => Date.parse('2024-03-01T08:00:00Z'));
+  t.mock.method(Date, 'now', () => now);
   const server = createPreview({ providers, fetch });
-  return async (input = args) => (await server.handle({
-    jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'citewire.coverage', arguments: input },
-  })).result;
+  return async (input = args) => {
+    now += 60000;
+    return (await server.handle({
+      jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'citewire.coverage', arguments: input },
+    })).result;
+  };
 }
 
 const points = () => Array.from({ length: 14 }, (_, i) => ({

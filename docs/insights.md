@@ -33,6 +33,16 @@ to false stops future and queued sends. Already transmitted events age out.
 Four best-effort reports may be in flight per instance. There is no retry
 or disk queue. A busy client or unavailable collector can undercount usage.
 
+## Hosted reporting
+
+The [Vercel deployment](../hosting/README.md) serves a prebuilt homepage
+through a function. Each successful production homepage GET increments a
+daily count for a recognized AI crawler, another recognized bot or an
+unclassified user agent. These aggregate server counts contain no raw user
+agents, addresses, cookies or visitor IDs. They are separate from optional
+browser activity and Community reporting. Imported Vercel verification counts
+can overlap with these categories. Neither method establishes a human count.
+
 ## Run locally
 
 Use one patched Node.js 24 LTS or newer supported LTS process with a private
@@ -60,7 +70,7 @@ The playground starts offline. To enable specific reviewed sources, set
 `CITEWIRE_PLAYGROUND=europepmc,dblp` before startup or choose either name alone.
 Review [provider rules](providers.md) first. The service uses fixed destinations,
 no credentials, no redirects, five results maximum, 120 characters per query,
-512 KiB per response and a 6.5 second upstream timeout. It allows two concurrent
+512 KiB per response and a 24 second upstream timeout. It allows two concurrent
 searches, 20 attempts per minute and respects the Community dblp request gate.
 The service honors provider retry delays separately per upstream, including
 queued requests. These settings never enable providers in Community clients.

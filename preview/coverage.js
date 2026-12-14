@@ -1,6 +1,7 @@
 // GDELT DOC 2.0, TimelineVolRaw. A single request spans two complete
 // periods. Anything longer than a week returns daily, unsmoothed buckets.
-import { buildUrl, citewireUserAgent, toolJson, toolError } from '../src/providers/util.js';
+import { buildUrl, fetchJson, incompleteResponse, toolJson, toolError } from '../src/providers/util.js';
+import { schedule } from '../src/providers/gdelt.js';
 import { docsUrl, key } from '../src/providers/gdelt-doc.js';
 import { ProviderError, publicProviderError } from '../src/provider-error.js';
 
@@ -37,31 +38,37 @@ function plan(args) {
   if (new Set(hosts).size !== hosts.length) return null;
   const filters = hosts.map(d => 'domainis:' + d);
   const scope = filters.length > 1 ? '(' + filters.join(' OR ') + ')' : filters[0];
+  const topic = query.trim();
+  const term = /^[\p{L}\p{N}]+$/u.test(topic) ? topic : '"' + topic + '"';
   const url = buildUrl(endpoint, {
-    query: '"' + query.trim() + '"' + (scope ? ' ' + scope : ''),
+    query: term + (scope ? ' ' + scope : ''),
     mode: 'timelinevolraw', format: 'json',
     startdatetime: compact(iso(first)) + '000000', enddatetime: compact(end) + '235959',
   });
   return { url, hosts, days, first };
 }
 
-async function read(fetch, url) {
-  const response = await fetch(url, {
-    headers: { 'User-Agent': citewireUserAgent(), Accept: 'application/json' },
-    redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(6000),
-  });
-  if (!response.ok || response.redirected) {
-    await response.body?.cancel();
-    throw new ProviderError(response);
+// Reuse the live DOC/Context queue, retry holds and full-body deadline.
+// Keep a tighter decoded size ceiling for a maximum of 60 daily counts.
+function read(fetch, url) {
+  async function bounded(target, options) {
+    const response = await fetch(target, {
+      ...options, redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
+    });
+    if (!response.ok || response.redirected || incompleteResponse(response)) {
+      response.body?.cancel().catch(() => {});
+      throw new ProviderError(response, response.ok ? 'unavailable' : 'http');
+    }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      if (size > 128 * 1024) throw Error();
+      chunks.push(chunk);
+    }
+    return new Response(Buffer.concat(chunks));
   }
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.byteLength;
-    if (size > 128 * 1024) throw Error();
-    chunks.push(chunk);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  return schedule(() => fetchJson(url, { fetchImpl: bounded, timeoutMs: 25000 }));
 }
 
 function period(rows) {

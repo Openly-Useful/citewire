@@ -3,7 +3,7 @@
 //
 //   citewire [--config <path>] [--http [port]] [--report-usage]
 //
-// stdio is the default transport (Claude Desktop/Code launch it this way).
+// A bare interactive invocation opens setup. stdio is the default transport (Claude Desktop/Code launch it this way).
 // --http starts a local HTTP server, optionally on a given port.
 
 import { existsSync } from 'node:fs';
@@ -16,11 +16,15 @@ import { runHttp } from '../src/transports/http.js';
 const USAGE = `citewire — MCP server for free news sources and free article APIs
 
 Usage:
+  citewire          Open the setup menu in a terminal. Piped input or output uses MCP stdio.
+  citewire menu [--config <path>]
   citewire init [--providers <keys>] [--config <path>] [--client <id>] [--mailto <email>]
   citewire doctor [--config <path>] [--client <id>] [--check-providers]
   citewire [--config <path>] [--http [port]] [--report-usage]
 
 Setup:
+  menu              Customize providers, check a config offline or print a client snippet.
+                    Review before saving. Changes to an existing config go into a new file.
   init              List providers and setup steps. No files are created until you select providers.
   --providers       Comma-separated provider keys, e.g. europepmc,dblp. Review terms before enabling.
                     Create a new CiteWire JSON file. Existing files are never overwritten.
@@ -42,13 +46,14 @@ Options:
 `;
 
 function parseArgs(argv) {
-  const command = ['init', 'doctor'].includes(argv[0]) ? argv.shift() : 'serve';
+  if (!argv.length && process.stdin.isTTY && process.stdout.isTTY) return { command: 'menu' };
+  const command = ['init', 'doctor', 'menu'].includes(argv[0]) ? argv.shift() : 'serve';
   const opts = { command };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') {
       opts.help = true;
-    } else if (arg === '--config' || (command !== 'serve' && arg === '--client') ||
+    } else if (arg === '--config' || (['init', 'doctor'].includes(command) && arg === '--client') ||
         (command === 'init' && (arg === '--providers' || arg === '--mailto'))) {
       const name = arg.slice(2);
       if (Object.hasOwn(opts, name)) throw new Error(`Specify ${arg} only once.`);
@@ -85,6 +90,12 @@ async function main() {
 
   if (opts.help) {
     process.stderr.write(USAGE);
+    return;
+  }
+
+  if (opts.command === 'menu') {
+    const { runMenu } = await import('../src/menu.js');
+    process.exitCode = await runMenu(opts);
     return;
   }
 

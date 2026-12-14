@@ -7,7 +7,8 @@
 // Enabling this provider is the deployer's own act. Reachability is not
 // permission: the deployer must review GDELT's terms before turning it on.
 
-import { fetchJson, buildUrl, toolJson, toolError, clampLimit } from './util.js';
+import { toolJson, toolError, clampLimit } from './util.js';
+import { fetchArticles } from './gdelt.js';
 
 const ENDPOINT = 'https://api.gdeltproject.org/api/v2/context/context';
 const ATTRIBUTION = Object.freeze({
@@ -40,11 +41,8 @@ export function tools(config) {
         const query = args && args.query;
         if (!query || typeof query !== 'string') return toolError('query is required');
         const limit = clampLimit(args && args.limit);
-        const url = buildUrl(ENDPOINT, { query, format: 'json' });
-        const data = await fetchJson(url, { fetchImpl: config && config.fetch });
-        // Context API returns { articles: [ { url, title, domain, ... snippet fields } ] }
-        const matches = Array.isArray(data && data.articles) ? data.articles : [];
-        const items = matches.slice(0, limit);
+        const articles = await fetchArticles(ENDPOINT, config?.fetch, query, limit);
+        const items = articles.slice(0, limit);
         return toolJson(
           {
             provider: key,

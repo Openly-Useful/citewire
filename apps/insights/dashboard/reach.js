@@ -13,16 +13,21 @@ function checkCounts(row, keys) {
 export function readReachDays(file) {
   const stat = statSync(file);
   if (!stat.isFile() || stat.size > 131072) throw Error();
-  const rows = JSON.parse(readFileSync(file, 'utf8'));
+  return validated(JSON.parse(readFileSync(file, 'utf8')), fields);
+}
+
+function validated(rows, keys) {
   if (!Array.isArray(rows) || rows.length > 366) throw Error();
   const days = new Set();
   for (const row of rows) {
-    const split = Object.hasOwn(row, 'bots');
-    exact(row, split ? ['day', ...fields, 'bots'] : ['day', ...fields]);
+    const split = keys.includes('homepage') && Object.hasOwn(row, 'bots');
+    exact(row, split ? ['day', ...keys, 'bots'] : ['day', ...keys]);
     if (typeof row.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.day) ||
         new Date(row.day).toISOString().slice(0, 10) !== row.day || days.has(row.day)) throw Error();
     days.add(row.day);
-    checkCounts(row, fields);
+    if(keys.length===2 && keys.includes('categorized') && row.categorized===null && split) {
+      checkCounts(row,['homepage']);
+    } else checkCounts(row, keys);
     if (row.categorized > row.homepage) throw Error();
     if (split) {
       exact(row.bots, buckets);
@@ -51,4 +56,32 @@ export function readReach(file, report) {
   } catch {
     return { unavailable: true };
   }
+}
+
+// The two independent feeds can arrive at different times. Never infer a
+// zero or a complete period when a source has not provided every date.
+export function validateFeed(kind, rows) {
+  if (kind === 'traffic') return validated(rows,['homepage','categorized']);
+  if (kind === 'npm') return validated(rows,['downloads']);
+  throw Error('Unknown source');
+}
+
+export function distribution(traffic, npm, report) {
+  validateFeed('traffic',traffic);
+  validateFeed('npm',npm);
+  const summary = period => {
+    const inPeriod = row => row.day >= period.start && row.day <= period.end;
+    const visits = traffic.filter(inPeriod);
+    const packs = npm.filter(inPeriod);
+    const out = { homepage:null, categorized:null, downloads:null };
+    if (visits.length === period.days) {
+      out.homepage=totals(visits,['homepage']).homepage;
+      if (visits.every(row=>row.categorized!==null)) out.categorized=totals(visits,['categorized']).categorized;
+      if (visits.every(row => row.bots)) out.bots=totals(visits.map(row=>row.bots),buckets);
+    }
+    if (packs.length === period.days) out.downloads=totals(packs,['downloads']).downloads;
+    return out;
+  };
+  return {current:summary(report.current),previous:summary(report.previous),month:summary(report.month),
+    through:{traffic:traffic.map(x=>x.day).sort().at(-1)??null,npm:npm.map(x=>x.day).sort().at(-1)??null}};
 }

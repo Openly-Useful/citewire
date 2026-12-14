@@ -11,17 +11,24 @@ export function retrySeconds(header, now = Date.now()) {
 }
 
 export class ProviderError extends Error {
-  constructor(response) {
+  constructor(response = {}, kind = 'http') {
     super('Provider request failed');
+    this.kind = kind;
     this.status = response.status;
     this.retry = retrySeconds(response.headers?.get?.('retry-after'));
   }
 }
 
 export function publicProviderError(error) {
-  if (!(error instanceof ProviderError) || !Number.isInteger(error.status) ||
-      error.status < 400 || error.status > 599) return null;
+  if (!(error instanceof ProviderError)) return null;
   const note = Number.isSafeInteger(error.retry) && error.retry >= 0
     ? ', retry after ' + error.retry + ' seconds' : '';
+  if (error.kind === 'busy') return 'provider busy' + note;
+  if (error.kind === 'timeout') return 'provider request timed out';
+  if (error.kind === 'invalid') return 'invalid provider response';
+  if (error.kind === 'unavailable') {
+    return (error.status === 202 ? 'provider unavailable (HTTP 202)' : 'provider did not return JSON') + note;
+  }
+  if (!Number.isInteger(error.status) || error.status < 400 || error.status > 599) return null;
   return 'request failed: ' + error.status + note;
 }

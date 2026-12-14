@@ -3,10 +3,7 @@
 import { exact } from '../events.js';
 import { readReachDays } from './reach.js';
 
-// Product tokens are self-declared. A browser UA, an assistant's user-triggered
-// fetch and an unfamiliar crawler all remain unclassified by these rules.
-const ai = /(?:^|[\s;(])(?:GPTBot|OAI-SearchBot|ClaudeBot|Claude-SearchBot|PerplexityBot|anthropic-ai|cohere-ai)(?=$|[\s/;)])/i;
-const other = /(?:^|[\s;(])(?:Googlebot(?:-Image|-News|-Video)?|GoogleOther|bingbot|BingPreview|DuckDuckBot|YandexBot|Baiduspider|Slurp|Applebot|CCBot|AhrefsBot|SemrushBot|MJ12bot|PetalBot|facebookexternalhit|Twitterbot|LinkedInBot|Discordbot|TelegramBot|Slackbot(?:-LinkExpanding)?|UptimeRobot)(?=$|[\s/;)])/i;
+import { classify } from './agent.js';
 
 async function aggregate(rows, stream) {
   const byDay = new Map(rows.map(row => [row.day, row]));
@@ -22,7 +19,7 @@ async function aggregate(rows, stream) {
       row.bots = { ai: 0, other: 0, unclassified: 0 };
       updated.add(day);
     }
-    const key = ai.test(userAgent) ? 'ai' : other.test(userAgent) ? 'other' : 'unclassified';
+    const key = classify(userAgent);
     row.bots[key]++;
   }
 

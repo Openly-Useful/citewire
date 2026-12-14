@@ -8,7 +8,7 @@
 // Enabling this provider is the deployer's own act. Reachability is not
 // permission: the deployer must review DBLP's data terms before turning it on.
 
-import { fetchJson, buildUrl, toolJson, toolError, clampLimit } from './util.js';
+import { fetchJson, resultRows, buildUrl, toolJson, toolError, clampLimit } from './util.js';
 import { scheduleDblpRequest } from './dblp-limiter.js';
 
 const ENDPOINT = 'https://dblp.org/search/publ/api';
@@ -49,10 +49,11 @@ export function tools(config) {
         const data = await scheduleDblpRequest(() =>
           fetchJson(url, { fetchImpl: config && config.fetch }),
         );
-        const hits =
-          data && data.result && data.result.hits && Array.isArray(data.result.hits.hit)
-            ? data.result.hits.hit
-            : [];
+        const status = data?.result?.status?.['@code'];
+        const matches = status === undefined || Number(status) === 200 ? data?.result?.hits : undefined;
+        const hits = resultRows(matches?.hit, matches?.['@total'], row =>
+          typeof row?.info?.title === 'string' && row.info.title.trim() &&
+          typeof row.info.url === 'string' && /^https?:\/\//i.test(row.info.url));
         const items = hits.slice(0, limit).map((h) => {
           const info = h.info || {};
           return {

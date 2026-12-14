@@ -12,7 +12,7 @@ const PROJECT_URL = 'https://github.com/Openly-Useful/citewire';
 
 export function citewireUserAgent(mailto) {
   const contact = mailto ? `; mailto:${mailto}` : '';
-  return `citewire/0.3.0 (+${PROJECT_URL}${contact})`;
+  return `citewire/0.3.1 (+${PROJECT_URL}${contact})`;
 }
 
 const USER_AGENT = citewireUserAgent();
@@ -48,37 +48,70 @@ export function clampLimit(limit, def = 10, max = 25) {
   return Math.max(1, Math.min(max, Math.floor(n)));
 }
 
-// Fetch a URL and parse JSON. Uses a config-injected fetch when provided (for
-// testability), otherwise the built-in global fetch. Sets the citewire
-// User-Agent, enforces an AbortController timeout, and throws on non-2xx with
-// the status in the message.
-export async function fetchJson(url, { fetchImpl, timeoutMs = 15000, headers } = {}) {
-  const text = await fetchText(url, { fetchImpl, timeoutMs, headers });
-  return JSON.parse(text);
+// An accepted job or HTML challenge is not a completed JSON search.
+export function incompleteResponse(response) {
+  return response.status === 202 || /^text\/html\b/i.test(response.headers?.get?.('content-type') || '');
 }
 
-// Fetch a URL and return the raw response body as text. Same policy as
-// fetchJson; used by providers whose responses are not JSON (e.g. arXiv Atom).
-export async function fetchText(url, { fetchImpl, timeoutMs = 15000, headers } = {}) {
-  const doFetch = fetchImpl || globalThis.fetch;
-  if (typeof doFetch !== 'function') {
-    throw new Error('no fetch implementation available (Node >= 22.13 required)');
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+export async function fetchJson(url, options = {}) {
+  const text = await fetchText(url, { ...options, json: true });
+  let data;
   try {
+    data = JSON.parse(text);
+  } catch {
+    throw new ProviderError({}, /^\s*</.test(text) ? 'unavailable' : 'invalid');
+  }
+  if (data?.error || data?.status === 'error') throw new ProviderError({}, 'invalid');
+  return data;
+}
+
+// Abort native fetch through the last byte. Race the entire operation too:
+// an injected transport or synthetic response body can ignore the signal.
+export async function fetchText(url, { fetchImpl, timeoutMs = 15000, headers, json = false } = {}) {
+  const doFetch = fetchImpl || globalThis.fetch;
+  const controller = new AbortController();
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new ProviderError({}, 'timeout'));
+      controller.abort();
+    }, timeoutMs);
+  });
+  async function read() {
     const res = await doFetch(url, {
       signal: controller.signal,
-      headers: { 'User-Agent': USER_AGENT, ...(headers || {}) },
+      headers: { 'User-Agent': USER_AGENT, ...(json && { Accept: 'application/json' }), ...headers },
     });
-    if (!res.ok) {
-      await res.body?.cancel?.().catch(() => {});
-      throw new ProviderError(res);
+    if (!res.ok || (json && incompleteResponse(res))) {
+      const failure = new ProviderError(res, res.ok ? 'unavailable' : 'http');
+      res.body?.cancel?.().catch(() => {});
+      throw failure;
     }
-    return await res.text();
+    return res.text();
+  }
+  try {
+    return await Promise.race([read(), deadline]);
+  } catch (error) {
+    if (error?.cause?.code === 'UND_ERR_CONNECT_TIMEOUT' || error?.name === 'TimeoutError') {
+      throw new ProviderError({}, 'timeout');
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Only a real results array can attest to an empty search. Some APIs omit
+// their list when they explicitly report a zero total.
+export function resultRows(rows, total, valid) {
+  const zero = total === 0 || total === '0';
+  if (zero && rows === undefined) return [];
+  if (!Array.isArray(rows) || (total !== undefined && zero !== (rows.length === 0))) {
+    throw new ProviderError({}, 'invalid');
+  }
+  const usable = rows.filter(valid);
+  if (rows.length && !usable.length) throw new ProviderError({}, 'invalid');
+  return usable;
 }
 
 // Build a URL with query params, dropping null/undefined values.

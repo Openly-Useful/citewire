@@ -3,7 +3,7 @@
   "name": "io.github.Openly-Useful/citewire",
   "title": "CiteWire",
   "description": "Attribution-first MCP server for free news sources and free article APIs.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "websiteUrl": "https://citewire.org",
   "repository": {
     "url": "https://github.com/Openly-Useful/citewire",
@@ -14,7 +14,7 @@
     {
       "registryType": "npm",
       "identifier": "citewire",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "transport": {
         "type": "stdio"
       },

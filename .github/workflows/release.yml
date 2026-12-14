@@ -147,20 +147,10 @@ jobs:
         if: ${{ inputs.publish_npm }}
         run: npm publish --access public
 
-      - name: Verify published MCP ownership metadata
+      - name: Wait for public npm metadata and tarball
         if: ${{ inputs.publish_mcp_registry }}
-        shell: bash
-        env:
-          RELEASE_VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          package_name="$(node -p "require('./package.json').name")"
-          expected_name="$(node -p "require('./package.json').mcpName")"
-          published_name="$(npm view "${package_name}@${RELEASE_VERSION}" mcpName)"
-          [[ "$published_name" == "$expected_name" ]] || {
-            echo "the published npm package does not contain the expected mcpName" >&2
-            exit 1
-          }
+        timeout-minutes: 15
+        run: node .github/scripts/wait-for-npm.mjs
 
       - name: Install pinned MCP publisher
         if: ${{ inputs.publish_mcp_registry }}
