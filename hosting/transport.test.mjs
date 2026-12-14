@@ -6,6 +6,8 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {readFileSync, readdirSync} from 'node:fs';
 import {createCitewire} from '../src/index.js';
 import {createHosted} from './entry.mjs';
+import {serve} from '../apps/insights/server.js';
+import {Readable} from 'node:stream';
 
 const keys=()=>randomBytes(32).toString('hex');
 const env={CITEWIRE_ID_KEY:keys(),CITEWIRE_REPORT_KEY:keys(),CRON_SECRET:keys(),CITEWIRE_PLAYGROUND:'europepmc'};
@@ -113,4 +115,27 @@ test('hosted service fails closed, separates smoke reports and preserves consent
  now=new Date('2027-03-15');
  assert.equal((await send('/api/maintain',cron)).code,204);
  assert(![...files.keys()].some(k=>k.includes(day)));
+});
+
+test('finish an opted-in search write before ending the serverless response',async()=>{
+ for(const mode of ['success','storage failure','off','private']){
+  const order=[];
+  const ledger={async record(event){
+   await new Promise(resolve=>setImmediate(resolve));
+   order.push(event);
+   if(mode==='storage failure')throw Error('offline');
+  }};
+  const app=serve({origin:web.origin,reportKey:env.CITEWIRE_REPORT_KEY,ledger,clock:()=>new Date(day),
+   providers:['europepmc'],upstream:async()=>Response.json({resultList:{result:[{title:'Example',doi:'10.1234/test'}]}})});
+  const body=JSON.stringify({provider:'europepmc',query:'never persist',measure:mode!=='off'});
+  const req=Object.assign(Readable.from([Buffer.from(body)]),{url:'/api/search',method:'POST',
+   headers:{...web,host:'citewire.org','content-type':'application/json',...(mode==='private'?{'sec-gpc':'1'}:{})}});
+  const res={setHeader(){},writeHead(code){this.code=code;},end(data){order.push('end');this.body=data;}};
+  await app(req,res);
+  assert.equal(res.code,200);
+  assert.equal(JSON.parse(res.body).items.length,1);
+  assert.deepEqual(order,mode==='off'||mode==='private'?['end']:[
+   {kind:'search',provider:'europepmc',outcome:'success'},'end'
+  ]);
+ }
 });
