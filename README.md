@@ -20,6 +20,18 @@ additive and focused on managed operations, personalization, workflows,
 collaboration, retained history, and support. See
 [Product tiers](docs/product-tiers.md).
 
+## Terminal menu
+
+Run `npx -y citewire@0.3.1 menu` or `citewire menu` after installing the CLI.
+A bare `citewire` also opens the menu when stdin and stdout are both terminals.
+Choose providers and a client, review your choices and confirm before saving.
+Use `citewire menu --config ./research.json` to inspect an existing config or
+save a customized copy. Press `q` to cancel. The menu works offline and
+keeps reporting off. Client snippets are printed for you to review.
+
+MCP clients using pipes still start the stdio server. The existing `init`,
+`doctor`, `--config` and `--http` commands remain available for scripts.
+
 ## Optional reporting in 0.3.0
 
 Community sends no usage reports by default. No config file or MCP request can

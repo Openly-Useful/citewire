@@ -22,8 +22,12 @@ this page, as the current source of truth.
   language). Metadata and links only, never full text. Each successful result
   also cites [GDELT Project](https://www.gdeltproject.org/).
 - **Free-access basis:** GDELT is an open-data project. The DOC endpoint needs
-  no key. GDELT asks callers to pace requests courteously rather than hammer the
-  endpoint.
+  no key.
+- **Request control:** DOC and Context share one queue per Node process.
+  citewire starts requests at least five seconds apart, with one active
+  request and room for one waiting call. Additional calls get a busy error.
+  Each network request has up to 25 seconds, including the response body.
+  Shared IP addresses can still encounter HTTP 429.
 - **Docs:** https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/
 
 ## GDELT Context 2.0
@@ -33,8 +37,11 @@ this page, as the current source of truth.
 - **Returns:** Snippet-level context matches around a search term, with source
   metadata and URLs. Metadata and links only. Each successful result also cites
   [GDELT Project](https://www.gdeltproject.org/).
-- **Free-access basis:** Open-data GDELT endpoint, no key required. As with the
-  DOC API, pace requests courteously.
+- **Request control:** Context explicitly requests article-list mode with
+  the caller's limit and a 24-hour window. All query terms must match in a
+  single sentence, so a successful search can return fewer matches than DOC.
+  Both tools share the [DOC request limits](#gdelt-doc-20).
+- **Free-access basis:** Open-data GDELT endpoint, no key required.
 - **Docs:** https://blog.gdeltproject.org/announcing-the-gdelt-context-2-0-api/
 
 ## arXiv
@@ -102,6 +109,11 @@ this page, as the current source of truth.
   authors, identifiers, and DOIs). The adapter does not return article bodies
   or abstracts. Each successful result cites
   [Europe PMC](https://europepmc.org/).
+- **Request control:** The adapter requests the lightweight metadata format
+  and allows 25 seconds for a complete response. The hosted playground stops
+  the network request at 24 seconds. A connection can fail earlier, and a
+  provider timeout is still possible. The playground treats a nonempty set
+  with no usable DOI links as an error.
 - **Free-access basis:** Free, no key required. Use only the official REST API,
   never crawl the Europe PMC website, and do not overload the service.
 - **Docs:** https://europepmc.org/RestfulWebService
@@ -114,8 +126,10 @@ this page, as the current source of truth.
   years, links).
 - **Free-access basis:** Free. dblp throttles heavy and bulk access, so keep
   request volume modest. citewire serializes calls within one Node process and
-  waits at least 1000ms between starts. Multiple processes or hosts require a
-  shared limiter, and callers must honor `Retry-After` after a 429.
+  waits at least 1000ms between starts. At most one additional call can wait.
+  Multiple processes or hosts require a shared limiter.
+- **Availability:** The endpoint can return HTTP 202 or an HTML challenge.
+  citewire reports the source as unavailable and leaves the challenge alone.
 - **Docs:** https://dblp.org/faq/How+to+use+the+dblp+search+API.html
 
 ## Hacker News
@@ -155,6 +169,23 @@ Free-tier terms, rate limits, and access rules change, sometimes without notice.
 The summaries on this page are a starting point, not legal advice and not a
 substitute for reading the provider's own terms at the time you deploy.
 
+## Failed requests and retries
+
+GDELT, Europe PMC and dblp validate the response before reporting a match
+count. A genuine zero-result response succeeds. A timeout, an incomplete
+HTTP 202 response, HTML, or a malformed result list produces a tool error.
+In `citewire.search`, check `sources` for each outcome and `partial` for a
+mix of completed and failed searches. If all sources fail, the tool returns
+an error and preserves the source outcomes.
+
+For these three providers, direct and multi-source searches honor valid
+`Retry-After` delays in seconds or HTTP-date form. When the provider gives
+no delay, GDELT and dblp wait 60 seconds after a 429, 202 or HTML response.
+During a hold, a call returns the remaining wait instead of contacting the
+provider. Europe PMC holds apply to calls sharing the same fetch transport.
+These controls are local to a running process. A retry requires a new call.
+citewire never switches providers on a caller's behalf.
+
 ## Enforcement boundary
 
 citewire enforces conditions that one Node process can reliably control:
@@ -169,10 +200,10 @@ citewire enforces conditions that one Node process can reliably control:
 - Short Semantic Scholar abstract excerpts rather than full abstract reuse.
 
 Some obligations exist above the process boundary and remain the deployer's
-responsibility. A horizontally scaled arXiv or dblp deployment needs a shared
-limiter across every process and host. Operators must honor upstream 429 and
-rate-limit headers, avoid retries that defeat backoff, keep every provider
-pass-through and transient, review third-party content licenses, and re-review
+responsibility. A horizontally scaled deployment needs shared request limits
+across processes and hosts, including for GDELT, arXiv and dblp. Operators
+must honor upstream 429 and rate-limit headers, avoid retries that defeat
+backoff, keep queries transient, review third-party licenses, and re-review
 terms before enabling a provider. citewire reports `Retry-After` in upstream
 error text but cannot coordinate independent deployments. NewsData.io is not
 included because its commercial use requires a paid decision.

@@ -7,7 +7,8 @@
 // Enabling this provider is the deployer's own act. Reachability is not
 // permission: the deployer must review GDELT's terms before turning it on.
 
-import { fetchJson, buildUrl, toolJson, toolError, clampLimit } from './util.js';
+import { toolJson, toolError, clampLimit } from './util.js';
+import { fetchArticles } from './gdelt.js';
 
 const ENDPOINT = 'https://api.gdeltproject.org/api/v2/doc/doc';
 const ATTRIBUTION = Object.freeze({
@@ -46,15 +47,7 @@ export function tools(config) {
         if (!query || typeof query !== 'string') return toolError('query is required');
         const limit = clampLimit(args && args.limit);
         const timespan = (args && args.timespan) || '24h';
-        const url = buildUrl(ENDPOINT, {
-          query,
-          mode: 'ArtList',
-          format: 'json',
-          maxrecords: limit,
-          timespan,
-        });
-        const data = await fetchJson(url, { fetchImpl: config && config.fetch });
-        const articles = Array.isArray(data && data.articles) ? data.articles : [];
+        const articles = await fetchArticles(ENDPOINT, config?.fetch, query, limit, timespan);
         const items = articles.slice(0, limit).map((a) => ({
           title: a.title,
           url: a.url,

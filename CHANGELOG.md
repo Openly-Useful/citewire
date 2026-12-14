@@ -7,6 +7,25 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-14
+
+### Added
+
+- Open an offline setup menu with `citewire menu` or by running `citewire`
+  in an interactive terminal. Choose sources, check tools and print a client
+  snippet. Existing files are preserved. Piped MCP sessions keep using stdio.
+- Add a version-controlled Vercel deployment for the private weekly report,
+  scheduled npm download imports and aggregate homepage bot classification.
+  Website activity and Community usage reporting remain separate opt-ins.
+
+### Fixed
+
+- Request GDELT Context article lists and coordinate GDELT request spacing.
+  Reject unexpected provider responses, respect cooldowns and allow slower
+  Europe PMC responses. Preserve results from successful sources.
+- Wait for npm metadata and package integrity verification before submitting
+  to the MCP Registry. Retry registry reads without repeating publication.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
@@ -81,7 +100,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Stdio and Streamable HTTP transports
 - Zero-dependency Node.js package and command-line interface
 
-[Unreleased]: https://github.com/Openly-Useful/citewire/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Openly-Useful/citewire/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Openly-Useful/citewire/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Openly-Useful/citewire/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Openly-Useful/citewire/compare/d4d3b77992930486205cb6b8c43e0a771472f2be...v0.2.0
 [0.1.0]: https://github.com/Openly-Useful/citewire/tree/d4d3b77992930486205cb6b8c43e0a771472f2be

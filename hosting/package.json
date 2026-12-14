@@ -1,0 +1,13 @@
+{
+  "name": "citewire-private-dashboard",
+  "version": "0.3.1",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@vercel/blob": "2.9.0",
+    "@vercel/functions": "4.0.0"
+  },
+  "overrides": {
+    "zod": "4.6.6"
+  }
+}

@@ -12,7 +12,7 @@
 
 import { toolJson, toolError } from '../core/rpc.js';
 
-const USER_AGENT = 'citewire/0.3.0 (+https://github.com/Openly-Useful/citewire)';
+const USER_AGENT = 'citewire/0.3.1 (+https://github.com/Openly-Useful/citewire)';
 const TIMEOUT_MS = 15000;
 const READ_ONLY_EXTERNAL = Object.freeze({
   readOnlyHint: true,
@@ -144,7 +144,7 @@ export function platformTools(config) {
       annotations: READ_ONLY_LOCAL,
       handler: async () =>
         toolJson({
-          server: { name: 'citewire', version: '0.3.0' },
+          server: { name: 'citewire', version: '0.3.1' },
           platform: { name, site: siteUrl, api_base: apiBase },
           attribution_policy:
             'Every item credits its original publisher and links to the original article. ' +

@@ -1,10 +1,36 @@
 # CiteWire research and adoption guide
 
-## Set up Community 0.3.0 locally
+## Set up Community 0.3.1 locally
 
 Use the extracted package with a patched Node LTS release, version 22.13 or later.
 Keep the executable and configuration at stable paths. The examples run from
 the source root. The same commands work from the extracted npm package.
+
+### Terminal menu
+
+Run `citewire` in a terminal or `node bin/citewire.js` from the source root.
+The menu opens automatically only when both input and output are terminals
+and you supply no arguments. Piped sessions keep the MCP stdio protocol.
+Use `citewire menu --config ./research.json` to select a different file.
+Using `--config` alone starts the server.
+
+1. Choose **1** to customize the default `citewire.config.json` or your selected
+   file. Type `?` for provider links and review their terms. Enter the full set
+   to enable, such as `europepmc,dblp`. On an existing config, Enter keeps the
+   current set. Crossref needs a public contact email.
+2. Choose a client for a setup snippet or press Enter to skip. Select a new
+   JSON filename. Changes to existing configurations go into a separate copy
+   that retains other settings, including disabled provider options.
+3. Review the destination, providers and client. Only `y` or `yes` saves the
+   file. Enter at confirmation cancels. Use `q` or Ctrl+C at any prompt to
+   exit without saving.
+
+After saving, CiteWire checks the file offline. Choose **2** from the main
+menu to repeat the check or **3** to print a client snippet for an existing
+file. The menu makes no network requests and leaves client settings alone.
+If you saved a copy, update the client to use the new path.
+
+### Command-line setup
 
 ```sh
 node bin/citewire.js init
@@ -100,7 +126,7 @@ the unclassified group into a human count.
 
 ## Source preview 0.4.0-preview.1
 
-The preview is separate from the 0.3.0 npm distribution. From the source tree,
+The preview is separate from the 0.3.1 npm distribution. From the source tree,
 run `node preview/index.js --config ./research.json` after enabling the relevant
 providers in your file. Reporting is off. The examples below describe tool
 arguments. Calling the tools makes provider requests.

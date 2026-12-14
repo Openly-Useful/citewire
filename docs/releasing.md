@@ -53,7 +53,7 @@ If the owner creates a retrospective tag, it must point to the npm artifact's
 recorded source commit, `d4d3b77992930486205cb6b8c43e0a771472f2be`, and must
 not be used for publication.
 
-For 0.3.0, verify the registry state before dispatching the workflow.
+Verify the registry state before dispatching the workflow.
 Review the telemetry proposal and verify the deployed collector, privacy
 controls and rollback plan before publishing a client that points to it.
 The workflow and release gates below remain in force.
@@ -100,21 +100,37 @@ reuse a published version tag.
 6. Approve the Environment deployment after confirming the tag, changelog,
    package contents, and version.
 
-The workflow refuses an existing npm version. It publishes npm first, confirms
-that the public package contains the expected `mcpName`, validates `server.json`
-with the official publisher, then publishes to the MCP Registry.
+When npm publishing is enabled, the workflow refuses an existing version and
+runs `npm publish` once. npm can accept a release several minutes before the
+public registry serves it.
 
-If npm succeeds but MCP Registry publication fails, do not change or recreate
-the tag. Fix only non-versioned owner configuration when possible, then rerun
-the same tag with npm publishing off and MCP Registry publishing on. If code or
-metadata must change, prepare a new patch version.
+Every MCP submission, including an MCP-only retry, first checks the exact
+public npm version and downloads its tarball. The package name, version and
+`mcpName` must match the tagged package. If npm supplies `gitHead`, it must
+match the release commit. The check requires the standard npm tarball URL for
+that version and compares the downloaded file's SHA-512 digest with
+`dist.integrity`. A mismatch stops the workflow immediately.
+
+Only public reads retry. For processing delays, missing files, rate limits,
+server errors and network interruptions, the workflow makes up to 24 attempts,
+waiting 5, 10, 20 and then 30 seconds between attempts. Each attempt has a
+10-second timeout. The entire step has a 15-minute limit. After the check
+succeeds, the pinned publisher validates `server.json` and submits it to the
+MCP Registry.
+
+If npm succeeds but the check times out or MCP submission fails, keep the
+original tag. Verify that npm serves the exact version and that the MCP
+Registry still lacks it. Fix any owner configuration issue, then **dispatch
+a new run** from the same tag with `publish_npm=false` and
+`publish_mcp_registry=true`. If code or metadata must change, prepare a new
+patch version.
 
 ## Verify and announce
 
 Verify the immutable artifact and registry entry:
 
 ```sh
-npm view citewire@X.Y.Z version mcpName dist.integrity
+npm view citewire@X.Y.Z version mcpName gitHead dist.tarball dist.integrity
 curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Openly-Useful%2Fcitewire&version=latest"
 ```
 

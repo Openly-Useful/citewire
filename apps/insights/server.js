@@ -14,7 +14,7 @@ import { readReach } from './dashboard/reach.js';
 import { buildReport } from './dashboard/report.js';
 import { renderDashboard } from './dashboard/render.js';
 
-function loadSite() {
+export function loadSite() {
   const assets = new Map();
   const read = path => readFileSync(new URL(path,import.meta.url));
   const site = '../../site/';
@@ -59,7 +59,7 @@ async function readJSON(req) {
   catch { invalid(); }
 }
 
-function serve({assets,reportKey,providers,upstream,clock,ledger,origin,reachFile}) {
+export function serve({assets,reportKey,providers,upstream,clock,ledger,origin,reachFile,loadReach}) {
   const auth=Buffer.from('Basic '+Buffer.from('owner:'+reportKey).toString('base64'));
   const {host}=new URL(origin);
   const budgets=new Map();
@@ -68,11 +68,11 @@ function serve({assets,reportKey,providers,upstream,clock,ledger,origin,reachFil
   let reporting=false;
 
   // Global limits intentionally apply across all addresses and identities.
-  function take(name,limit) {
+  async function take(name,limit) {
     const minute=Math.floor(clock().getTime()/60000);
     if (budgets.get(name)?.minute!==minute) budgets.set(name,{minute,count:0});
     if (++budgets.get(name).count>limit) {
-      if (budgets.get(name).count===limit+1) ledger.observe(clock(),true);
+      if (budgets.get(name).count===limit+1) await ledger.observe(clock(),true);
       invalid(429);
     }
   }
@@ -111,7 +111,10 @@ function serve({assets,reportKey,providers,upstream,clock,ledger,origin,reachFil
         try {
           const input=await ledger.reportInput(today,end);
           report=buildReport(input.events,input);
-          if (reachFile) report.reach=readReach(reachFile,report);
+          if (loadReach) {
+            try { report.reach=await loadReach(report); }
+            catch { report.reach={unavailable:true}; }
+          } else if (reachFile) report.reach=readReach(reachFile,report);
         } finally { reporting=false; }
         return path.endsWith('.json') ? json(report) : send(200,'text/html; charset=utf-8',renderDashboard(report));
       }
@@ -124,28 +127,28 @@ function serve({assets,reportKey,providers,upstream,clock,ledger,origin,reachFil
       if (!['/api/usage','/api/event','/api/search'].includes(req.url)) invalid(404);
       if (path==='/api/usage') {
         if (req.headers.origin!==undefined || req.headers['sec-fetch-site']) invalid(403);
-        take('usage',180);
+        await take('usage',180);
         const body=await readJSON(req);
         if (body?.kind!=='usage') invalid();
-        ledger.record(body,dayOf(clock()));
+        await ledger.record(body,dayOf(clock()));
         return send(204);
       }
       if (req.headers.origin!==origin) invalid(403);
       const privateMode=req.headers['sec-gpc']==='1'||req.headers.dnt==='1';
       if (path==='/api/event') {
-        take('event',90);
+        await take('event',90);
         const body=await readJSON(req);
         if (!['visit','install','feedback'].includes(body?.kind)) invalid();
-        if (!privateMode || body.kind==='feedback') ledger.record(body,dayOf(clock()));
+        if (!privateMode || body.kind==='feedback') await ledger.record(body,dayOf(clock()));
         return send(204);
       }
-      take('search',20);
+      await take('search',20);
       const body=await readJSON(req);
       if(!body || !choices.provider.includes(body.provider)) invalid();
       if(!providers.includes(body.provider)) invalid(503);
       const {measure=false,...input}=body;
       if (typeof measure!=='boolean') invalid();
-      if (busy>=2) { ledger.observe(clock(),true); invalid(429); }
+      if (busy>=2) { await ledger.observe(clock(),true); invalid(429); }
       busy++;
       let outcome;
       try {
@@ -159,7 +162,7 @@ function serve({assets,reportKey,providers,upstream,clock,ledger,origin,reachFil
         busy--;
         if (outcome && measure && !privateMode) {
           // Search still works if optional measurement is unavailable.
-          try { ledger.record({kind:'search',provider:input.provider,outcome},dayOf(clock())); } catch {}
+          try { await ledger.record({kind:'search',provider:input.provider,outcome},dayOf(clock())); } catch {}
         }
       }
     } catch (error) {

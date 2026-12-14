@@ -7,7 +7,8 @@
 // Enabling this provider is the deployer's own act. Reachability is not
 // permission: the deployer must review Europe PMC's terms before turning it on.
 
-import { fetchJson, buildUrl, toolJson, toolError, clampLimit } from './util.js';
+import { fetchJson, resultRows, buildUrl, toolJson, toolError, clampLimit } from './util.js';
+import { originalFetch, respectRetryAfter } from './request-gate.js';
 
 const ENDPOINT = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search';
 const ATTRIBUTION = Object.freeze({
@@ -40,12 +41,13 @@ export function tools(config) {
         const query = args && args.query;
         if (!query || typeof query !== 'string') return toolError('query is required');
         const limit = clampLimit(args && args.limit);
-        const url = buildUrl(ENDPOINT, { query, format: 'json', pageSize: limit });
-        const data = await fetchJson(url, { fetchImpl: config && config.fetch });
-        const results =
-          data && data.resultList && Array.isArray(data.resultList.result)
-            ? data.resultList.result
-            : [];
+        const url = buildUrl(ENDPOINT, { query, format: 'json', resultType: 'lite', pageSize: limit });
+        const transport = config?.[originalFetch] ?? config?.fetch ?? globalThis.fetch;
+        const data = await respectRetryAfter(transport, () =>
+          fetchJson(url, { fetchImpl: config?.fetch, timeoutMs: 25000 }),
+        );
+        const results = resultRows(data?.resultList?.result, data?.hitCount,
+          row => typeof row?.title === 'string' && row.title.trim());
         const items = results.slice(0, limit).map((r) => ({
           id: r.id,
           title: r.title,

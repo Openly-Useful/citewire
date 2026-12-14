@@ -76,9 +76,12 @@ function reachSection(reach) {
   const local = periods.map(p => p?.bots);
   return `<section class="panel"><p class="eyebrow">Distribution · Imported totals</p>
     <h2>How often CiteWire was requested</h2>
+    ${reach.failed?.length ? '<p class="notice">Unavailable feed · '+escape(reach.failed.join(', '))+'</p>' : ''}
+    ${reach.through ? '<p>Latest UTC dates · Homepage ' + (reach.through.traffic ? date(reach.through.traffic) : 'unavailable') +
+      ' · npm ' + (reach.through.npm ? date(reach.through.npm) : 'unavailable') + '</p>' : ''}
     <table><thead><tr><th scope="col">Metric</th><th scope="col">7 days</th><th scope="col">Prior 7</th><th scope="col">30 days</th></tr></thead>
       <tbody>${line('npm downloads','downloads')}${line('Homepage requests','homepage')}${line('Of which Vercel categorized as bots','categorized')}</tbody></table>
-    <p>The bot count is a subset of successful homepage requests. Unclassified requests and npm downloads can also be automated.
+    <p>Verified bot counts are available for imported Vercel data. Live server counts use user-agent signatures only. Unclassified requests and npm downloads can also be automated.
     A dash means the imported period is incomplete. Each column ends on the date shown above or at the end of the prior week.</p>
     ${split ? `<h3>Homepage requests by user agent</h3>
     <table><thead><tr><th scope="col">Signature</th><th scope="col">7 days</th><th scope="col">Prior 7</th><th scope="col">30 days</th></tr></thead>

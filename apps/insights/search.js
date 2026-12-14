@@ -1,3 +1,4 @@
+import { incompleteResponse } from '../../src/providers/util.js';
 import { retrySeconds } from '../../src/provider-error.js';
 import { createCitewire } from '../../src/index.js';
 import { record } from '../../src/research/records.js';
@@ -20,16 +21,17 @@ function boundedFetch(upstream,provider,holds,now) {
     // response can place even an already queued request on hold.
     if (holds.get(provider)>now()) invalid(429);
     const ac=new AbortController();
-    const timer=setTimeout(()=>ac.abort(),6500);
+    const timer=setTimeout(()=>ac.abort(),24000);
     try {
-      const r=await upstream(url,{...options,redirect:'error',signal:ac.signal});
-      if (!r.ok || !r.body) {
+      const signal=AbortSignal.any([options.signal,ac.signal]);
+      const r=await upstream(url,{...options,redirect:'error',signal});
+      if (!r.ok || !r.body || incompleteResponse(r)) {
         const delay=retrySeconds(r.headers?.get?.('retry-after'),now());
-        if (r.status===429 || (r.status===503 && delay!==null)) {
+        if (r.status===429 || (r.ok && incompleteResponse(r)) || delay!==null) {
           const until=now()+1000*Math.max(1,delay??60);
           holds.set(provider,Math.max(holds.get(provider)??0,until));
         }
-        await r.body?.cancel();
+        r.body?.cancel().catch(()=>{});
         invalid(502);
       }
       let bytes=0;
@@ -78,5 +80,8 @@ export async function search(body, upstream=globalThis.fetch, holds=new Map(), n
     if (remaining>0) throw Object.assign(new Error('Source busy'),{status:429,retry:Math.ceil(remaining/1000)});
     invalid(502);
   }
-  return {provider,items:result.structuredContent.items.flatMap(item=>project(item,provider))};
+  const rows=result.structuredContent.items;
+  const items=rows.flatMap(item=>project(item,provider));
+  if (rows.length && !items.length) invalid(502);
+  return {provider,items};
 }
