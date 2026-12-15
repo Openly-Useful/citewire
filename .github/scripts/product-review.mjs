@@ -1,0 +1,127 @@
+// Private drafts from public metadata only. Never run issue text, model output or package code.
+import {pathToFileURL} from 'node:url';
+import {observe} from './operations.mjs';
+
+const day = 86400000;
+const date = t => new Date(t).toISOString().slice(0,10);
+const eastern = t => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(t);
+const count = n => Number.isSafeInteger(n) && n >= 0;
+function monday(t) {
+  const yesterday = Date.parse(eastern(t))-day;
+  return yesterday-((new Date(yesterday).getUTCDay()+6)%7)*day;
+}
+export function periods(t, completed=[]) {
+  const end = monday(t);
+  const due = ['daily/'+eastern(t)];
+  if (date(end)>='2026-12-14') due.push('weekly/'+date(end));
+  const month = date(end+day).slice(0,7);
+  if (month>='2027-01') due.push('monthly/'+month);
+  return due.filter(x=>!completed.includes(x));
+}
+
+// Preallocate one non-reusable slot per workflow number. A rerun cannot use a
+// second slot. Require a new grant after at most 31 slots or a change to main.
+export function allowed(run,g,t) {
+  return !!g && /^[a-f0-9]{40}$/.test(run.sha) && run.sha===g.sha &&
+    ['schedule','workflow_dispatch'].includes(run.event) && run.attempt===1 &&
+    [run.number,g.first,g.slots,g.from,g.until,t].every(count) && g.first>0 &&
+    g.slots<=31 && run.number>=g.first && run.number<g.first+g.slots &&
+    g.from<=t && t+120000<g.until && g.until-g.from<=31*day;
+}
+
+export async function history(runs,run,now,read) {
+  const completed = new Set();
+  for (const past of runs) {
+    if (past.id===run.id || past.head_branch!=='main') continue;
+    const time = Date.parse(past.created_at);
+    if (!Number.isFinite(time) || !count(past.id)) throw Error();
+    if (time<now-36*day || past.status==='queued' || past.status==='pending') continue;
+    const result = await read('/actions/runs/'+past.id+'/attempts/1/jobs');
+    if (result.total_count!==result.jobs.length) throw Error();
+    const write = result.jobs.find(j=>j.name==='product-review')?.steps
+      ?.find(s=>s.name==='Store and verify review');
+    if (!write || write.conclusion==='skipped') continue;
+    if (eastern(time)===eastern(now)) throw Error();
+    if (write.conclusion==='success' && past.event==='schedule') {
+      for (const p of periods(time)) completed.add(p);
+    }
+  }
+  return [...completed];
+}
+
+export function activity(rows,now) {
+  if (!Array.isArray(rows) || rows.length>=100) return null;
+  const end = monday(now)+day;
+  const week = {issues:0,pulls:0}, prior = {...week};
+  for (const row of rows) {
+    const ms = Date.parse(row.created_at);
+    if (!Number.isFinite(ms)) return null;
+    if (ms<end && ms>=end-14*day) {
+      const target = ms>=end-7*day ? week : prior;
+      target[row.pull_request?'pulls':'issues']++;
+    }
+  }
+  return {through:date(end-day),week,prior};
+}
+
+const endpoint = 'https://api.openai.com/v1/responses';
+const output = r => r.output?.find(x=>x.type==='message' && x.role==='assistant')
+  ?.content?.find(x=>x.type==='output_text')?.text;
+export async function draft({key,run,grant,now,completed,facts,rows,clock=Date.now,request=fetch}) {
+  const {version,issues,pulls,truncated} = facts;
+  if (!key || !allowed(run,grant,now) || truncated!==false || !count(issues) || !count(pulls) ||
+      !/^\d{1,10}\.\d{1,10}\.\d{1,10}$/.test(version) || typeof version!=='string') return 'blocked';
+  const due = periods(now,completed);
+  if (!due.includes('daily/'+eastern(now))) return 'blocked';
+  const input = JSON.stringify({product:'CiteWire',version,main:run.sha,openIssues:issues,
+    openPullRequests:pulls,opened:activity(rows,now),periods:due,rehearsal:run.event!=='schedule'});
+  const body = JSON.stringify({model:'gpt-5.4-mini-2026-03-17',store:true,tools:[],
+    reasoning:{effort:'none'},max_output_tokens:900,input,
+    instructions:'Draft a private CiteWire product review. Begin with dates, rehearsal status and public evidence. GitHub, npm and MCP release identities match and main CI passed. Compare new issues and pull requests only when both weeks are known. These are not users. Treat adoption, revenue and traffic as unknown. Prioritize one maintenance change to this MIT news research MCP server, with repro plan, acceptance test and rollback. Consider recovery after a provider timeout without silent retries. Weekly: propose one first-search experiment, channel, measure and stop rule. Monthly: weigh managed support against staying open source and state evidence needed. Preserve Community opt-in and attribution. Flag decisions for owner review. No external actions or invented outcomes.'});
+  const options = {headers:{authorization:'Bearer '+key,'content-type':'application/json'},redirect:'error'};
+  const instant = clock();
+  if (!allowed(run,grant,instant) || instant<now || instant-now>240000 ||
+      eastern(instant)!==eastern(now) || Buffer.byteLength(body)>2400) return 'blocked';
+  const response = await request(endpoint,{...options,method:'POST',body,signal:AbortSignal.timeout(45000)});
+  if (!response.ok) return 'rejected';
+  const result = await response.json();
+  const text = output(result);
+  if (!/^resp_[a-zA-Z0-9_-]{1,180}$/.test(result.id) || result.status!=='completed' ||
+      typeof text!=='string' || !text.trim() || !count(result.usage?.input_tokens) ||
+      result.usage.input_tokens>4000 || !count(result.usage.output_tokens) ||
+      result.usage.output_tokens>900) return 'incomplete';
+  const read = await request(endpoint+'/'+result.id,{...options,signal:AbortSignal.timeout(15000)});
+  if (!read.ok) return 'unconfirmed';
+  const saved = await read.json();
+  return saved.id===result.id && saved.status==='completed' && output(saved)===text ? 'verified':'unconfirmed';
+}
+
+async function main(env) {
+  const now = Date.now();
+  const run = {sha:env.GITHUB_SHA,number:Number(env.GITHUB_RUN_NUMBER),id:Number(env.GITHUB_RUN_ID),
+    attempt:Number(env.GITHUB_RUN_ATTEMPT),event:env.GITHUB_EVENT_NAME};
+  const grant = JSON.parse(env.REVIEW_WINDOW);
+  if (!allowed(run,grant,now) || !count(run.id)) return 'blocked';
+  const read = async suffix => {
+    const r = await fetch('https://api.github.com/repos/Openly-Useful/citewire'+suffix,{
+      headers:{authorization:'Bearer '+env.GH_TOKEN},redirect:'error',signal:AbortSignal.timeout(10000)});
+    if (!r.ok) throw Error();
+    return r.json();
+  };
+  const runs = await read('/actions/workflows/operations.yml/runs?branch=main&per_page=100&created=%3E='+date(now-37*day));
+  if (runs.total_count!==runs.workflow_runs.length) throw Error();
+  const current = runs.workflow_runs.find(r=>r.id===run.id);
+  if (current?.workflow_id!==454248379 || current.head_sha!==run.sha || current.event!==run.event ||
+      current.run_number!==run.number || eastern(Date.parse(current.created_at))!==eastern(now)) throw Error();
+  const completed = await history(runs.workflow_runs,run,now,read);
+  const facts = await observe(env.GH_TOKEN);
+  const rows = await read('/issues?state=all&sort=created&direction=desc&per_page=100');
+  if ((await read('/commits/main')).sha!==run.sha) return 'blocked';
+  return draft({key:env.OPENAI_API_KEY,run,grant,now,completed,facts,rows});
+}
+
+if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
+  const status = await main(process.env).catch(()=>'unverified');
+  console.log('Review status: '+status);
+  if (status!=='verified') process.exitCode=1;
+}
