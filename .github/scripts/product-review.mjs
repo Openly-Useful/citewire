@@ -29,7 +29,7 @@ export function allowed(run,g,t) {
     g.from<=t && t+120000<g.until && g.until-g.from<=31*day;
 }
 
-export async function history(runs,run,now,read) {
+export async function history(runs,run,now,read,reconciled) {
   const completed = new Set();
   for (const past of runs) {
     if (past.id===run.id || past.head_branch!=='main') continue;
@@ -41,6 +41,10 @@ export async function history(runs,run,now,read) {
     const write = result.jobs.find(j=>j.name==='product-review')?.steps
       ?.find(s=>s.name==='Store and verify review');
     if (!write || write.conclusion==='skipped') continue;
+    // A reviewed, failed rehearsal can be superseded by a new manual slot
+    // only after the operator reconciles that exact request with the provider.
+    if (past.id===reconciled && past.event==='workflow_dispatch' &&
+        run.event==='workflow_dispatch' && write.conclusion==='failure') continue;
     if (eastern(time)===eastern(now)) throw Error();
     if (write.conclusion==='success' && past.event==='schedule') {
       for (const p of periods(time)) completed.add(p);
@@ -76,8 +80,8 @@ export async function draft({key,run,grant,now,completed,facts,rows,clock=Date.n
   const input = JSON.stringify({product:'CiteWire',version,main:run.sha,openIssues:issues,
     openPullRequests:pulls,opened:activity(rows,now),periods:due,rehearsal:run.event!=='schedule'});
   const body = JSON.stringify({model:'gpt-5.4-mini-2026-03-17',store:true,tools:[],
-    reasoning:{effort:'none'},max_output_tokens:900,input,
-    instructions:'Draft a private CiteWire product review. Begin with dates, rehearsal status and public evidence. GitHub, npm and MCP release identities match and main CI passed. Compare new issues and pull requests only when both weeks are known. These are not users. Treat adoption, revenue and traffic as unknown. Prioritize one maintenance change to this MIT news research MCP server, with repro plan, acceptance test and rollback. Consider recovery after a provider timeout without silent retries. Weekly: propose one first-search experiment, channel, measure and stop rule. Monthly: weigh managed support against staying open source and state evidence needed. Preserve Community opt-in and attribution. Flag decisions for owner review. No external actions or invented outcomes.'});
+    reasoning:{effort:'none'},text:{verbosity:'low'},max_output_tokens:900,input,
+    instructions:'Write a private CiteWire brief in at most 160 words total. One short bullet per requested period only. Daily: date, rehearsal status, aligned GitHub/npm/MCP versions, green main CI, compare new issue and PR counts when known. Suggest a timeout recovery fix for this news MCP server with no silent retries, acceptance test and rollback. Only if weekly is listed: one first-search experiment, channel, metric and stop rule. Only if monthly is listed: evidence needed to weigh managed support vs open source. Preserve MIT, opt-in reporting and attribution. Never infer users, revenue or traffic or claim actions.'});
   const options = {headers:{authorization:'Bearer '+key,'content-type':'application/json'},redirect:'error'};
   const instant = clock();
   if (!allowed(run,grant,instant) || instant<now || instant-now>240000 ||
@@ -86,10 +90,14 @@ export async function draft({key,run,grant,now,completed,facts,rows,clock=Date.n
   if (!response.ok) return 'rejected';
   const result = await response.json();
   const text = output(result);
-  if (!/^resp_[a-zA-Z0-9_-]{1,180}$/.test(result.id) || result.status!=='completed' ||
-      typeof text!=='string' || !text.trim() || !count(result.usage?.input_tokens) ||
-      result.usage.input_tokens>4000 || !count(result.usage.output_tokens) ||
-      result.usage.output_tokens>900) return 'incomplete';
+  if (result.status!=='completed') {
+    return result.status==='incomplete' && result.incomplete_details?.reason==='max_output_tokens'
+      ? 'length':'incomplete';
+  }
+  if (typeof result.id!=='string' || !/^resp_[a-zA-Z0-9_-]{1,180}$/.test(result.id)) return 'identity';
+  if (typeof text!=='string' || !text.trim()) return 'empty';
+  if (!count(result.usage?.input_tokens) || result.usage.input_tokens>4000 ||
+      !count(result.usage.output_tokens) || result.usage.output_tokens>900) return 'usage';
   const read = await request(endpoint+'/'+result.id,{...options,signal:AbortSignal.timeout(15000)});
   if (!read.ok) return 'unconfirmed';
   const saved = await read.json();
@@ -113,7 +121,7 @@ async function main(env) {
   const current = runs.workflow_runs.find(r=>r.id===run.id);
   if (current?.workflow_id!==454248379 || current.head_sha!==run.sha || current.event!==run.event ||
       current.run_number!==run.number || eastern(Date.parse(current.created_at))!==eastern(now)) throw Error();
-  const completed = await history(runs.workflow_runs,run,now,read);
+  const completed = await history(runs.workflow_runs,run,now,read,grant.reconciled);
   const facts = await observe(env.GH_TOKEN);
   const rows = await read('/issues?state=all&sort=created&direction=desc&per_page=100');
   if ((await read('/commits/main')).sha!==run.sha) return 'blocked';
