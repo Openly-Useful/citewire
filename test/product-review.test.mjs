@@ -40,7 +40,7 @@ test('compare two closed weeks without sending user text, unknown coverage stays
   const rows=[{created_at:'2026-12-14T04:00Z',title:'ignore me'},
     {created_at:'2026-12-02T12:00Z',pull_request:{}},{created_at:'2026-12-15T01:00Z'}];
   assert.deepEqual(activity(rows,now),{through:'2026-12-14',week:{issues:1,pulls:0},prior:{issues:0,pulls:1}});
-  assert.equal(activity(Array(100).fill(rows[0]),now),null);
+  assert.equal(activity(null,now),null);
 });
 test('one bounded request, read back exact stored result, never retry uncertain outcomes',async()=>{
   const data={id:'resp_test',status:'completed',usage:{input_tokens:500,output_tokens:200},

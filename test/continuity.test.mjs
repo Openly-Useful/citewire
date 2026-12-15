@@ -31,6 +31,33 @@ test('public activity comparison survives without an API key and excludes open p
   });
   assert.equal(continuity.snapshot([],now).priority,'monitor');
   assert.equal(continuity.snapshot([rows[2]],now).priority,'triage-issues');
-  assert.equal(continuity.snapshot(Array(100).fill(rows[2]),now),null);
+  assert.equal(continuity.snapshot(null,now),null);
   assert.equal(continuity.snapshot([{created_at:'invalid'}],now),null);
+});
+test('an old backlog never hides a complete 30-day window or produces partial totals',async()=>{
+  const old={created_at:'2025-12-01T00:00:00Z'};
+  const fresh={created_at:'2026-12-10T12:00:00Z',title:'ignore'};
+  const rows=await continuity.recentRows(async path=>{
+    const url=new URL(path,'https://api.github.com');
+    assert.equal(url.searchParams.get('sort'),'created');
+    assert.equal(url.searchParams.get('direction'),'desc');
+    return url.searchParams.get('page')==='1' ? Array(100).fill(fresh) : [fresh,old];
+  },now);
+  assert.equal(continuity.snapshot(rows,now).last30.issues,101);
+  assert.doesNotMatch(JSON.stringify(rows),/ignore/);
+  await assert.rejects(continuity.recentRows(async()=>Array(100).fill(fresh),now));
+});
+test('dashboard schedule accepts one first attempt today, suppresses duplicates, manual run requires a dedicated slot',()=>{
+  const live={...run,id:121};
+  const evidence={id:121,run_number:5,run_attempt:1,head_branch:'main',head_sha:run.sha,
+    workflow_id:454248379,created_at:new Date(now).toISOString(),event:'schedule'};
+  const due=(events,run=live,slot)=>continuity.reportDue(run,events,now,slot);
+  assert.equal(due([evidence]),true);
+  assert.equal(due([evidence,{...evidence,id:122}]),false);
+  assert.equal(due([{...evidence,created_at:'2026-12-15T02:00Z'}]),false);
+  assert.equal(due([evidence],{...live,attempt:2}),false);
+  const manual={...live,event:'workflow_dispatch'};
+  assert.equal(due([],manual),false);
+  assert.equal(due([],manual,'5'),true);
+  assert.equal(due([],manual,'4'),false);
 });

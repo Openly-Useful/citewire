@@ -61,8 +61,38 @@ export async function history(runs,run,now,read,reconciled) {
   return [...completed];
 }
 
+// GitHub sorts by creation time. Stop on a closed page or an older record.
+// The page cap leaves the entire comparison unknown instead of reporting a prefix.
+export async function recentRows(read,now) {
+  const since = monday(now)-29*day;
+  const rows = [];
+  for (let page=1;page<=5;page++) {
+    const batch = await read('/issues?state=all&sort=created&direction=desc&per_page=100&page='+page);
+    if (!Array.isArray(batch) || batch.length>100) throw Error();
+    for (const row of batch) {
+      const time = Date.parse(row.created_at);
+      if (!Number.isFinite(time)) throw Error();
+      if (time<since) return rows;
+      rows.push({created_at:new Date(time).toISOString(),pull_request:!!row.pull_request});
+    }
+    if (batch.length<100) return rows;
+  }
+  throw Error();
+}
+
+export function reportDue(run,runs,now,slot) {
+  if (run.attempt!==1 || !count(run.number) || run.number===0) return false;
+  if (run.event==='workflow_dispatch') return String(run.number)===slot;
+  if (run.event!=='schedule') return false;
+  const today = runs.filter(r=>eastern(Date.parse(r.created_at))===eastern(now));
+  const [item] = today;
+  return today.length===1 && item.id===run.id && item.workflow_id===454248379 &&
+    item.head_sha===run.sha && item.event==='schedule' && item.head_branch==='main' &&
+    item.run_attempt===1 && item.run_number===run.number;
+}
+
 export function activity(rows,now) {
-  if (!Array.isArray(rows) || rows.length>=100) return null;
+  if (!Array.isArray(rows)) return null;
   const end = monday(now)+day;
   const week = {issues:0,pulls:0}, prior = {...week};
   for (const row of rows) {
@@ -158,7 +188,7 @@ async function main(env) {
       current.run_number!==run.number || eastern(Date.parse(current.created_at))!==eastern(now)) throw Error();
   const completed = await history(runs.workflow_runs,run,now,read,grant.reconciled);
   const facts = await observe(env.GH_TOKEN);
-  const rows = await read('/issues?state=all&sort=created&direction=desc&per_page=100');
+  const rows = await recentRows(read,now);
   if ((await read('/commits/main')).sha!==run.sha) return 'blocked';
   return draft({key:env.OPENAI_API_KEY,run,grant,now,completed,facts,rows});
 }
@@ -170,9 +200,22 @@ async function execute(mode,env) {
     if (state==='ending') console.log('::warning::Review authorization nearing its limit. Recheck before renewal.');
     return;
   }
+  if (mode==='dashboard-slot') {
+    const run = currentRun(env);
+    const now = Date.now();
+    let runs = [];
+    if (run.event==='schedule') {
+      const data = await githubRead(env)('/actions/workflows/operations.yml/runs?event=schedule&branch=main&per_page=100&created=%3E='+eastern(now));
+      runs = data.workflow_runs;
+      if (data.total_count!==runs.length) throw Error();
+    }
+    if (!reportDue(run,runs,now,env.REPORT_REHEARSAL)) throw Error();
+    return;
+  }
   if (mode==='activity') {
-    const rows = await githubRead(env)('/issues?state=all&sort=created&direction=desc&per_page=100');
-    const data = snapshot(rows,Date.now());
+    const now = Date.now();
+    const rows = await recentRows(githubRead(env),now);
+    const data = snapshot(rows,now);
     if (!data) throw Error();
     console.log(JSON.stringify(data));
     return;
