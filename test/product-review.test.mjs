@@ -64,3 +64,28 @@ test('one bounded request, read back exact stored result, never retry uncertain 
     if(calls.length===2)assert.equal(calls[1].url,url+'/resp_test');
   }
 });
+test('distinguish output exhaustion from missing text or unsafe receipts without echoing data',async()=>{
+  const args={key:'fixture',run,now,grant,facts,rows:[],completed:[],clock:()=>now};
+  const base={id:'resp_test',status:'completed',usage:{input_tokens:470,output_tokens:100},
+    output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'draft'}]}]};
+  for(const [changes,want] of [
+    [{status:'incomplete',incomplete_details:{reason:'max_output_tokens'}},'length'],
+    [{status:'incomplete',incomplete_details:{reason:'untrusted'}},'incomplete'],
+    [{id:'resp_test/invalid'},'identity'],[{usage:null},'usage'],[{output:[]},'empty']
+  ]){
+    let calls=0;
+    const got=await draft({...args,request:async()=>{calls++;return {ok:true,json:async()=>({...base,...changes})}}});
+    assert.equal(got,want);
+    assert.equal(calls,1);
+  }
+});
+test('a reconciled failed rehearsal permits only a new manual check, never replay of a saved review',async()=>{
+  const sameDay = {...prior,event:'workflow_dispatch',created_at:new Date(now).toISOString()};
+  const failed = async()=>({total_count:1,jobs:[{name:'product-review',steps:[
+    {name:'Store and verify review',conclusion:'failure'}]}]});
+  const manual = {...run,event:'workflow_dispatch'};
+  await assert.rejects(history([sameDay],manual,now,failed,109));
+  await assert.rejects(history([sameDay],manual,now,async()=>jobs,110));
+  await assert.rejects(history([sameDay],run,now,failed,110));
+  assert.deepEqual(await history([sameDay],manual,now,failed,110),[]);
+});
