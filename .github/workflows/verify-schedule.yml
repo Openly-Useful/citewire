@@ -1,0 +1,29 @@
+name: Verify CiteWire daily run
+
+on:
+  schedule:
+    - cron: '45 11 * * *'
+      timezone: America/New_York
+  # Manual dispatch checks manual evidence only.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify-schedule:
+    if: github.repository == 'Openly-Useful/citewire' && github.repository_id == '1335526820' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+      - name: Verify operations receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CITEWIRE_REVIEW_HEAD: ${{ vars.CITEWIRE_REVIEW_HEAD }}
+        run: node .github/scripts/verify-schedule.mjs

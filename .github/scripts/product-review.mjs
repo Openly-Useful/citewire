@@ -1,4 +1,5 @@
 // Private drafts from public metadata only. Never run issue text, model output or package code.
+import {appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {observe} from './operations.mjs';
 
@@ -27,6 +28,13 @@ export function allowed(run,g,t) {
     [run.number,g.first,g.slots,g.from,g.until,t].every(count) && g.first>0 &&
     g.slots<=31 && run.number>=g.first && run.number<g.first+g.slots &&
     g.from<=t && t+120000<g.until && g.until-g.from<=31*day;
+}
+
+// Only scheduled first attempts can spend an authorized slot. Rechecking
+// the same window at the point of use also handles a delayed runner.
+export function windowState(run,grant,now) {
+  if (run.event!=='schedule' || !allowed(run,grant,now)) return 'hold';
+  return grant.until-now<=2*day || run.number>=grant.first+grant.slots-2 ? 'ending':'ready';
 }
 
 export async function history(runs,run,now,read,reconciled) {
@@ -68,6 +76,20 @@ export function activity(rows,now) {
   return {through:date(end-day),week,prior};
 }
 
+export function snapshot(rows,now) {
+  const closed = activity(rows,now);
+  if (!closed) return null;
+  const end = monday(now)+day;
+  const last30 = {issues:0,pulls:0};
+  for (const row of rows) {
+    const ms = Date.parse(row.created_at);
+    if (ms>=end-30*day && ms<end) last30[row.pull_request?'pulls':'issues']++;
+  }
+  const priority = closed.week.issues>closed.prior.issues ? 'triage-issues'
+    : closed.week.pulls>closed.prior.pulls ? 'review-pulls':'monitor';
+  return {...closed,last30,priority};
+}
+
 const endpoint = 'https://api.openai.com/v1/responses';
 const output = r => r.output?.find(x=>x.type==='message' && x.role==='assistant')
   ?.content?.find(x=>x.type==='output_text')?.text;
@@ -104,18 +126,31 @@ export async function draft({key,run,grant,now,completed,facts,rows,clock=Date.n
   return saved.id===result.id && saved.status==='completed' && output(saved)===text ? 'verified':'unconfirmed';
 }
 
-async function main(env) {
-  const now = Date.now();
-  const run = {sha:env.GITHUB_SHA,number:Number(env.GITHUB_RUN_NUMBER),id:Number(env.GITHUB_RUN_ID),
-    attempt:Number(env.GITHUB_RUN_ATTEMPT),event:env.GITHUB_EVENT_NAME};
-  const grant = JSON.parse(env.REVIEW_WINDOW);
-  if (!allowed(run,grant,now) || !count(run.id)) return 'blocked';
+function githubRead(env) {
   const read = async suffix => {
     const r = await fetch('https://api.github.com/repos/Openly-Useful/citewire'+suffix,{
       headers:{authorization:'Bearer '+env.GH_TOKEN},redirect:'error',signal:AbortSignal.timeout(10000)});
     if (!r.ok) throw Error();
     return r.json();
   };
+  return read;
+}
+
+function currentRun(env) {
+  return {sha:env.GITHUB_SHA,number:Number(env.GITHUB_RUN_NUMBER),id:Number(env.GITHUB_RUN_ID),
+    attempt:Number(env.GITHUB_RUN_ATTEMPT),event:env.GITHUB_EVENT_NAME};
+}
+
+function reviewWindow(env) {
+  try { return JSON.parse(env.REVIEW_WINDOW); } catch { return null; }
+}
+
+async function main(env) {
+  const now = Date.now();
+  const run = currentRun(env);
+  const grant = reviewWindow(env);
+  if (windowState(run,grant,now)==='hold' || !count(run.id)) return 'blocked';
+  const read = githubRead(env);
   const runs = await read('/actions/workflows/operations.yml/runs?branch=main&per_page=100&created=%3E='+date(now-37*day));
   if (runs.total_count!==runs.workflow_runs.length) throw Error();
   const current = runs.workflow_runs.find(r=>r.id===run.id);
@@ -128,8 +163,29 @@ async function main(env) {
   return draft({key:env.OPENAI_API_KEY,run,grant,now,completed,facts,rows});
 }
 
-if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
-  const status = await main(process.env).catch(()=>'unverified');
+async function execute(mode,env) {
+  if (mode==='window') {
+    const state = windowState(currentRun(env),reviewWindow(env),Date.now());
+    appendFileSync(env.GITHUB_OUTPUT,'state='+state+'\n');
+    if (state==='ending') console.log('::warning::Review authorization nearing its limit. Recheck before renewal.');
+    return;
+  }
+  if (mode==='activity') {
+    const rows = await githubRead(env)('/issues?state=all&sort=created&direction=desc&per_page=100');
+    const data = snapshot(rows,Date.now());
+    if (!data) throw Error();
+    console.log(JSON.stringify(data));
+    return;
+  }
+  if (mode!=='draft') throw Error();
+  const status = await main(env);
   console.log('Review status: '+status);
   if (status!=='verified') process.exitCode=1;
+}
+
+if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
+  execute(process.argv[2],process.env).catch(()=>{
+    console.error('Operation could not be verified.');
+    process.exitCode=1;
+  });
 }

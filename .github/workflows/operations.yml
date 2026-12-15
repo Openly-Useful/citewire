@@ -33,9 +33,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/operations.mjs
+      - name: Check public activity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/product-review.mjs activity
       - name: Run independent regression fixtures without credentials
         if: always() && !cancelled()
-        run: node --test test/product-review.test.mjs test/operations.test.mjs test/insights.test.mjs test/provider-reliability.test.mjs hosting/transport.test.mjs
+        run: node --test test/report-check.test.mjs test/continuity.test.mjs test/verify-schedule.test.mjs test/product-review.test.mjs test/operations.test.mjs test/insights.test.mjs test/provider-reliability.test.mjs hosting/transport.test.mjs
 
   product-review:
     needs: public-checks
@@ -49,9 +53,36 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/scripts
           sparse-checkout-cone-mode: false
+      - name: Check review window
+        id: window
+        env:
+          REVIEW_WINDOW: ${{ secrets.REVIEW_WINDOW }}
+        run: node .github/scripts/product-review.mjs window
+      - name: Record review hold
+        if: steps.window.outputs.state == 'hold'
+        run: echo "::notice::Public checks completed without an AI request."
       - name: Store and verify review
+        if: steps.window.outputs.state == 'ready' || steps.window.outputs.state == 'ending'
         env:
           GH_TOKEN: ${{ github.token }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           REVIEW_WINDOW: ${{ secrets.REVIEW_WINDOW }}
-        run: node .github/scripts/product-review.mjs
+        run: node .github/scripts/product-review.mjs draft
+
+  dashboard-check:
+    if: github.repository == 'Openly-Useful/citewire' && github.repository_id == '1335526820' && github.event.repository.private == false && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.CITEWIRE_REVIEW_HEAD == github.sha
+    permissions:
+      contents: read
+    environment: citewire-agent
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/report-check.mjs
+          sparse-checkout-cone-mode: false
+      - name: Validate protected dashboard
+        env:
+          REPORT_PASSWORD: ${{ secrets.CITEWIRE_REPORT_PASSWORD }}
+        run: node .github/scripts/report-check.mjs

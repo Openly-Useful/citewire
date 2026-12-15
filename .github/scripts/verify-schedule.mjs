@@ -1,0 +1,93 @@
+// Independent receipt check. Read workflow metadata only, never logs or private drafts.
+import {pathToFileURL} from 'node:url';
+
+const repository = 'Openly-Useful/citewire';
+const actions = 'https://api.github.com/repos/' + repository + '/actions/';
+const eastern = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'});
+const succeeded = row => row?.status==='completed' && row.conclusion==='success';
+const positive = id => Number.isSafeInteger(id) && id>0;
+
+function unique(rows,name) {
+  const matches = rows.filter(row=>row.name===name);
+  return matches.length===1 ? matches[0] : null;
+}
+
+function successfulJob(jobs,name,run) {
+  const job = unique(jobs,name);
+  return succeeded(job) && job.run_id===run.id && job.head_sha===run.head_sha &&
+    (job.run_attempt===undefined || job.run_attempt===1) && Array.isArray(job.steps) ? job : null;
+}
+
+function reviewOutcome(jobs,run) {
+  const review = successfulJob(jobs,'product-review',run);
+  if (!review || !succeeded(unique(review.steps,'Check review window'))) return null;
+  const store = unique(review.steps,'Store and verify review');
+  const hold = unique(review.steps,'Record review hold');
+  if (store?.status!=='completed' || hold?.status!=='completed') return null;
+  if (succeeded(store) && hold.conclusion==='skipped') return 'stored';
+  if (succeeded(hold) && store.conclusion==='skipped') return 'held';
+  return null;
+}
+
+export async function verify({event,sha,reviewHead,token,now=Date.now(),request=fetch}) {
+  const scheduled = event==='schedule';
+  const mode = scheduled ? 'scheduled' : event==='workflow_dispatch' ? 'rehearsal' : 'invalid';
+  const fail = status => ({mode,status,scheduledVerified:false,review:'unverified'});
+  if (mode==='invalid' || !token || typeof sha!=='string' || !/^[a-f0-9]{40}$/.test(sha) ||
+      !Number.isFinite(now)) return fail('invalid-context');
+  if (reviewHead!==sha) return fail('pin-mismatch');
+  async function read(suffix) {
+    const response = await request(actions+suffix,{
+      headers:{authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(12000)
+    });
+    if (!response.ok) throw Error();
+    return response.json();
+  }
+  try {
+    const today = eastern.format(now);
+    // UTC midnight of the Eastern date precedes Eastern midnight. Filter the overlap locally.
+    // Never filter scheduled failures or stale revisions out of duplicate detection.
+    const query = new URLSearchParams(scheduled
+      ? {event,branch:'main',created:'>='+today,per_page:'100'}
+      : {event,branch:'main',status:'success',head_sha:sha,per_page:'1'});
+    const {workflow_runs:runs,total_count:count} = await read('workflows/operations.yml/runs?'+query);
+    if (!Array.isArray(runs) || !Number.isSafeInteger(count) || count<0 ||
+        runs.length!==(scheduled ? count : Math.min(count,1))) return fail('incomplete-list');
+    const candidates = [];
+    for (const run of runs) {
+      const time = Date.parse(run.created_at);
+      if (!Number.isFinite(time) || time>now) return fail('invalid-date');
+      if (!scheduled || eastern.format(time)===today) candidates.push(run);
+    }
+    if (!candidates.length) return fail('missing');
+    if (candidates.length!==1) return fail('duplicate');
+    const [run] = candidates;
+    if (!positive(run.id) || run.repository?.id!==1335526820 || run.repository.full_name!==repository ||
+        run.repository.private!==false || run.workflow_id!==454248379 || run.path!=='.github/workflows/operations.yml' ||
+        run.event!==event || run.head_branch!=='main' || run.head_sha!==sha) return fail('identity-mismatch');
+    if (run.run_attempt!==1) return fail('rerun');
+    if (!succeeded(run)) return fail('run-unsuccessful');
+
+    const data = await read('runs/'+run.id+'/attempts/1/jobs');
+    if (!Array.isArray(data.jobs) || data.total_count!==data.jobs.length) return fail('incomplete-jobs');
+    const checks = successfulJob(data.jobs,'public-checks',run);
+    const required = ['Verify public release, main CI and support counts','Check public activity',
+      'Run independent regression fixtures without credentials'];
+    if (!checks || !required.every(name=>succeeded(unique(checks.steps,name)))) return fail('public-unverified');
+    const dashboard = successfulJob(data.jobs,'dashboard-check',run);
+    if (!dashboard || !succeeded(unique(dashboard.steps,'Validate protected dashboard'))) return fail('dashboard-unverified');
+    const review = reviewOutcome(data.jobs,run);
+    if (!review) return fail('review-unverified');
+    return {mode,status:'verified',runId:run.id,day:eastern.format(Date.parse(run.created_at)),
+      scheduledVerified:scheduled,review};
+  } catch {
+    return fail('unavailable');
+  }
+}
+
+if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
+  const result = await verify({event:process.env.GITHUB_EVENT_NAME,sha:process.env.GITHUB_SHA,
+    reviewHead:process.env.CITEWIRE_REVIEW_HEAD, token:process.env.GH_TOKEN});
+  console.log(JSON.stringify(result));
+  if (result.status!=='verified') process.exitCode=1;
+}
