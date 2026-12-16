@@ -288,9 +288,13 @@ function mount() {
       showCitations(rows, input.provider);
       const count = results.childElementCount;
       status.textContent = count ? count + (count === 1 ? ' result' : ' results') + ' with source links' :
-        'No linked results. Try a broader search or a different source.';
+        'No linked results. Try broader keywords.';
     } catch {
-      status.textContent = 'The source is unavailable. Please try again later.';
+      status.textContent = labels[input.provider] + ' search is unavailable. Your keywords are still here. Select Search to try again or ';
+      const guide = document.createElement('a');
+      guide.href = '#start';
+      guide.textContent = 'set up CiteWire locally';
+      status.append(guide, ' to use other sources.');
     } finally { controls.disabled = false; }
   });
 

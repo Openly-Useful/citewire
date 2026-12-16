@@ -26,3 +26,71 @@ test('download job checks package, date range, payload and skips a current snaps
  assert.equal(requests,1);
  assert.deepEqual(saved,[{day,downloads:11}]);
 });
+
+test('a later slot can replace a provisional zero without inventing downloads',async()=>{
+  let saved=[{day,downloads:0}],requests=0,writes=0;
+  const ledger={feed:async()=>saved,saveFeed:async(kind,rows)=>{
+    assert.equal(kind,'npm'); saved=rows; writes++;
+  }};
+  const fetcher=async()=>{
+    requests++;
+    return Response.json({package:'citewire',start:'2026-09-16',end:day,
+      downloads:[{day,downloads:requests===1?0:17}]});
+  };
+  await refreshDownloads(ledger,today,fetcher);
+  assert.equal(saved[0].downloads,0);
+  assert.equal(writes,0);
+  await refreshDownloads(ledger,today,fetcher);
+  assert.equal(saved[0].downloads,17);
+  await refreshDownloads(ledger,today,fetcher);
+  assert.equal(requests,2);
+  assert.equal(writes,1);
+});
+
+test('malformed backfill leaves a provisional zero untouched',async()=>{
+  let writes=0;
+  const ledger={feed:async()=>[{day,downloads:0}],saveFeed:async()=>{writes++}};
+  await assert.rejects(refreshDownloads(ledger,today,async()=>Response.json({
+    package:'citewire',start:'2026-09-16',end:day,downloads:[{day,downloads:-1}]})));
+  assert.equal(writes,0);
+});
+
+test('a rolling refresh fills gaps, revises an earlier zero and protects the preceding positive day',async()=>{
+  const current=[
+    {day:'2026-12-09',downloads:2},
+    {day:'2026-12-11',downloads:0},
+    {day:'2026-12-12',downloads:12},
+    {day,downloads:8}
+  ];
+  let saved;
+  const ledger={feed:async()=>current,saveFeed:async(kind,rows)=>{
+    assert.equal(kind,'npm');
+    saved=rows;
+  }};
+  await refreshDownloads(ledger,today,async()=>Response.json({
+    package:'citewire',start:'2026-09-16',end:day,downloads:[
+      {day:'2026-12-09',downloads:0},
+      {day:'2026-12-10',downloads:3},
+      {day:'2026-12-11',downloads:7},
+      {day:'2026-12-12',downloads:0},
+      {day,downloads:0}
+    ]
+  }));
+  assert.deepEqual(saved,[
+    {day:'2026-12-09',downloads:0},
+    {day:'2026-12-10',downloads:3},
+    {day:'2026-12-11',downloads:7},
+    {day:'2026-12-12',downloads:12},
+    {day,downloads:8}
+  ]);
+});
+
+test('a positive latest day does not hide a previous provisional zero',async()=>{
+  let saved=[{day:'2026-12-12',downloads:0},{day,downloads:8}];
+  const ledger={feed:async()=>saved,saveFeed:async(kind,rows)=>{saved=rows;}};
+  const revised=[{day:'2026-12-12',downloads:17},{day,downloads:8}];
+  await refreshDownloads(ledger,today,async()=>Response.json({
+    package:'citewire',start:'2026-09-16',end:day,downloads:revised
+  }));
+  assert.deepEqual(saved,revised);
+});

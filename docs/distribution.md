@@ -110,7 +110,7 @@ evidence and approval.
 | 1 | Official MCP Registry | `io.github.Openly-Useful/citewire@0.3.1` | `VERIFIED` | Monitor the active public record |
 | 2 | GitHub MCP Registry | Curated CiteWire entry | `PENDING` | Curation request sent; await public visibility |
 | 3 | Smithery | Proposed `<namespace>/citewire` | `BLOCKED` | Requires an approved MCPB or verified public HTTP endpoint; neither is part of this release |
-| 4 | Glama | Repository-backed CiteWire record | `PENDING` | Public page found. Confirm ownership and deployment checks before making changes. |
+| 4 | Glama | Repository-backed CiteWire record | `PENDING` | Public page found. Verify maintainer recognition and deployment separately. |
 | 5 | PulseMCP | Downstream CiteWire record | `PENDING` | No duplicate found; await official-registry ingestion |
 | 6 | MCP.so | CiteWire server project | `PENDING` | Owner approval recorded; manual submission and public verification remain |
 | 7 | Awesome MCP Servers | Search & Data Extraction entry | `BLOCKED` | [PR #12726](https://github.com/punkpeye/awesome-mcp-servers/pull/12726) closed without merge. Recheck Glama requirements. |
@@ -211,6 +211,10 @@ Record:
   the 0.3.1 distribution provides the npm stdio package only.
 
 ### 4. Glama
+
+The [maintainer file](../glama.json) designates the GitHub maintainer for
+the existing listing. Confirm access after catalog synchronization, then
+verify the build and tool discovery before advertising hosted installation.
 
 Catalog: [Glama MCP Servers](https://glama.ai/mcp/servers).
 

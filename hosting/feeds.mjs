@@ -45,7 +45,12 @@ export function summarize(verified, agents, start, today) {
 export async function refreshDownloads(ledger,today,request=fetch) {
   const start=shift(today,-89), end=shift(today,-1);
   const current=await ledger.feed('npm');
-  if(current.at(-1)?.day===end)return current;
+  // Recheck gaps and recent zeros at the next scheduled slot, including
+  // a zero that survived the UTC rollover. Never retry inside this job.
+  const recent=shift(end,-1);
+  const complete=current.length>0 && current.every((row,i)=>
+    row.day===shift(end,i+1-current.length) && (row.day<recent || row.downloads>0));
+  if(complete)return current;
   const url='https://api.npmjs.org/downloads/range/'+start+':'+end+'/citewire';
   const response=await request(url,{redirect:'error',signal:AbortSignal.timeout(12000)});
   if (!response.ok) {
@@ -54,8 +59,13 @@ export async function refreshDownloads(ledger,today,request=fetch) {
   }
   const result=await response.json();
   ensure(result.package==='citewire' && result.start===start && result.end===end);
-  const rows=validateFeed('npm',result.downloads);
-  ensure(rows.length>0 && rows.every(row=>row.day>=start && row.day<=end));
+  const incoming=validateFeed('npm',result.downloads);
+  ensure(incoming.length>0 && incoming.every(row=>row.day>=start && row.day<=end));
+  const previous=new Map(current.map(row=>[row.day,row.downloads]));
+  // Older days accept corrections in either direction from the full range.
+  const rows=incoming.map(row=>row.day>=recent && row.downloads===0 && previous.get(row.day)>0
+    ? {day:row.day,downloads:previous.get(row.day)} : row);
+  if(rows.every(row=>previous.get(row.day)===row.downloads))return current;
   await ledger.saveFeed('npm',rows);
   return rows;
 }

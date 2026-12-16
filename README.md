@@ -32,6 +32,23 @@ keeps reporting off. Client snippets are printed for you to review.
 MCP clients using pipes still start the stdio server. The existing `init`,
 `doctor`, `--config` and `--http` commands remain available for scripts.
 
+## From a question to a bibliography
+
+[Try a search in your browser](https://citewire.org/#playground). Choose **Energy storage**,
+select **Search** and open a result to check the original paper. Choose **BibTeX**
+and **Copy all citations** to take the results into a reference manager.
+
+For a local workflow, choose **Customize providers** in the menu, review the
+provider terms and enable OpenAlex and arXiv. Add the generated configuration
+to your MCP client, reconnect and ask it to try this search.
+
+> Find two distinct papers on solar cell degradation using OpenAlex and arXiv.
+> Show the authors, publication date and DOI or publisher link for each paper.
+> Tell me which sources responded. Export the results as BibTeX and leave
+> missing details blank.
+
+[Setup guide](docs/product-guide.md) · [Provider requirements](docs/providers.md)
+
 ## Optional reporting in 0.3.0
 
 Community sends no usage reports by default. No config file or MCP request can
