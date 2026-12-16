@@ -37,6 +37,7 @@ async function check({runs=[run()],tasks=jobs(),options={},counts={}}={}) {
     if (url.startsWith(api+'workflows/operations.yml/runs?')) {
       return Response.json({total_count:counts.runs??runs.length,workflow_runs:runs});
     }
+    if (url === api+'runs/312') return Response.json(runs[0]);
     if (url === api+'runs/312/attempts/1/jobs') {
       return Response.json({total_count:counts.jobs??tasks.length,jobs:tasks});
     }
@@ -105,14 +106,14 @@ test('rejects the wrong event, branch, workflow, revision, repository or unsafe 
   }
 });
 
-test('manual dispatch inspects the latest successful manual run only and never certifies the schedule',async()=>{
+test('manual dispatch inspects the latest manual run including a failed attempt and never certifies the schedule',async()=>{
   const options={event:'workflow_dispatch'};
   const {result,requests}=await check({options,counts:{runs:10},runs:[
     run({event:'workflow_dispatch',created_at:'2026-12-14T13:10:22Z'})
   ]});
   const query=new URL(requests[0].url).searchParams;
   assert.equal(query.get('event'),'workflow_dispatch');
-  assert.equal(query.get('status'),'success');
+  assert.equal(query.has('status'),false);
   assert.equal(query.get('per_page'),'1');
   assert.equal(result.mode,'rehearsal');
   assert.equal(result.status,'verified');
@@ -227,5 +228,24 @@ test('prior schedule coverage uses calendar dates across both DST transitions',a
     ]});
     assert.equal(result.previousDay,previousDay);
     assert.equal(result.previousRun,'completed');
+  }
+});
+
+test('automatic manual receipt reads the exact ID even when listing has not caught up',async()=>{
+  const options={event:'workflow_dispatch',triggerId:'312'};
+  const item=run({event:options.event});
+  const {result,requests}=await check({runs:[item],options,counts:{runs:0}});
+  assert.equal(result.status,'verified');
+  assert.deepEqual(requests.map(x=>x.url),[api+'runs/312',api+'runs/312/attempts/1/jobs']);
+  for (const patch of [{id:900},{head_sha:other},{run_attempt:2},{event:'schedule'},
+      {conclusion:'failure'},{status:'in_progress'},{head_branch:'other'},{workflow_id:71}]) {
+    const bad=await check({runs:[{...item,...patch}],options});
+    assert.notEqual(bad.result.status,'verified');
+    assert.equal(bad.requests.length,1);
+  }
+  for (const triggerId of ['123/../jobs','012','0','9007199254740993','1?x','']) {
+    const bad=await check({options:{...options,triggerId}});
+    assert.equal(bad.requests.length,0);
+    assert.notEqual(bad.result.status,'verified');
   }
 });
