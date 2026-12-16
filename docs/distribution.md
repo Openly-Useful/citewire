@@ -4,7 +4,7 @@ This document is the execution ledger for distributing citewire through package
 registries, MCP registries, and ecosystem catalogs. It separates verified
 artifacts from proposed or unperformed submissions.
 
-The 0.3.2 release records were verified on 2026-12-16. The Glama and Awesome MCP Servers entries were checked on 2026-12-14. Other channels retain their own verification dates.
+The 0.4.0 release records were verified on 2026-12-16. The Glama and Awesome MCP Servers entries were checked on 2026-12-14. Other channels retain their own verification dates.
 
 ## Status rules
 
@@ -28,9 +28,9 @@ public record and verification date.
 | --- | --- | --- | --- |
 | Canonical source repository | `Openly-Useful/citewire` | `VERIFIED` | [GitHub repository](https://github.com/Openly-Useful/citewire), created and checked 2026-08-15 |
 | Legacy source repository | `MeekPhills/citewire` | `VERIFIED` | [Historical GitHub repository](https://github.com/MeekPhills/citewire), retained as readable provenance and checked 2026-08-15 |
-| npm package | `citewire@0.3.2` | `VERIFIED` | [npm package](https://www.npmjs.com/package/citewire/v/0.3.2), including [GitHub Actions provenance](https://registry.npmjs.org/-/npm/v1/attestations/citewire@0.3.2), checked with `npm view` on 2026-12-16 |
-| GitHub release | `v0.3.2` | `VERIFIED` | [CiteWire 0.3.2](https://github.com/Openly-Useful/citewire/releases/tag/v0.3.2), published and checked 2026-12-16 |
-| Official MCP Registry | `io.github.Openly-Useful/citewire@0.3.2` | `VERIFIED` | [Registry API record](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Openly-Useful%2Fcitewire/versions/0.3.2), active and checked 2026-12-16 |
+| npm package | `citewire@0.4.0` | `VERIFIED` | [npm package](https://www.npmjs.com/package/citewire/v/0.4.0), including [GitHub Actions provenance](https://registry.npmjs.org/-/npm/v1/attestations/citewire@0.4.0), checked with `npm view` on 2026-12-16 |
+| GitHub release | `v0.4.0` | `VERIFIED` | [CiteWire 0.4.0](https://github.com/Openly-Useful/citewire/releases/tag/v0.4.0), published and checked 2026-12-16 |
+| Official MCP Registry | `io.github.Openly-Useful/citewire@0.4.0` | `VERIFIED` | [Registry API record](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Openly-Useful%2Fcitewire/versions/0.4.0), active and checked 2026-12-16 |
 | Website | `citewire.org` | `VERIFIED` | [CiteWire](https://citewire.org), checked 2026-12-14 |
 | License | MIT | `VERIFIED` | Repository [LICENSE](../LICENSE) and npm package metadata |
 
@@ -43,7 +43,7 @@ Complete these items before broad catalog submission:
 
 - [x] Public source repository exists.
 - [x] MIT license is present in the repository and package metadata.
-- [x] npm package `citewire@0.3.2` is published with provenance.
+- [x] npm package `citewire@0.4.0` is published with provenance.
 - [x] README includes an install command, required config, and client example.
 - [x] Provider tools are documented and disabled by default.
 - [x] Product tiers and governance protect Community provider parity.
@@ -65,9 +65,12 @@ Complete these items before broad catalog submission:
 - [x] Record a maintainer-approved support URL or support policy if a catalog
   requires one.
 
-The coordinated `0.3.2` package, tag, GitHub release, and Official MCP Registry
-record are public and verified. The [publication workflow](https://github.com/Openly-Useful/citewire/actions/runs/49808914449)
-published npm before MCP. The installed package passed the registry signature
+The coordinated `0.4.0` package, tag, GitHub release, and Official MCP Registry
+record are public and verified. The [npm workflow](https://github.com/Openly-Useful/citewire/actions/runs/49823991944)
+published the package before GitHub authentication for MCP failed. The run
+was canceled after its steps finished. The [MCP-only retry](https://github.com/Openly-Useful/citewire/actions/runs/49826248155)
+published the registry entry with npm publishing disabled.
+The installed package passed the registry signature
 and provenance checks. See the [release runbook](releasing.md) for the
 guarded process used to publish them.
 
@@ -84,7 +87,7 @@ when a channel requires it.
 | Repository | `https://github.com/Openly-Useful/citewire` |
 | Package | `https://www.npmjs.com/package/citewire` |
 | License | MIT |
-| Runtime | Node.js 22.13.0 or newer for CiteWire 0.3.2 |
+| Runtime | Node.js 22.13.0 or newer for CiteWire 0.4.0 |
 | Local transport | stdio |
 | Network transport | Stateless HTTP POST when self-hosted |
 | Authentication | citewire itself requires none. Upstream provider and platform requirements remain their own. |
@@ -109,7 +112,7 @@ evidence and approval.
 
 | Order | Registry or catalog | Target record | Status | Next gate |
 | --- | --- | --- | --- | --- |
-| 1 | Official MCP Registry | `io.github.Openly-Useful/citewire@0.3.2` | `VERIFIED` | Monitor the active public record |
+| 1 | Official MCP Registry | `io.github.Openly-Useful/citewire@0.4.0` | `VERIFIED` | Monitor the active public record |
 | 2 | GitHub MCP Registry | Curated CiteWire entry | `PENDING` | Curation request sent; await public visibility |
 | 3 | Smithery | Proposed `<namespace>/citewire` | `BLOCKED` | Requires an approved MCPB or verified public HTTP endpoint; neither is part of this release |
 | 4 | Glama | Repository-backed CiteWire record | `PENDING` | Public page found. Verify maintainer recognition and deployment separately. |
@@ -126,7 +129,7 @@ until their public entries are visible and correct.
 Submission guide:
 [MCP Registry quickstart](https://modelcontextprotocol.io/registry/quickstart).
 
-Target identifier: `io.github.Openly-Useful/citewire`. Version `0.3.2` is aligned
+Target identifier: `io.github.Openly-Useful/citewire`. Version `0.4.0` is aligned
 in the published npm package and `server.json` and is active in the Official MCP
 Registry.
 
@@ -154,10 +157,10 @@ Registry.
 Record:
 
 - Status: `VERIFIED`
-- Package version: `0.3.2`
+- Package version: `0.4.0`
 - Submitted by: the approval-gated `release.yml` workflow using GitHub OIDC
 - Submitted on: 2026-12-16
-- Public record: [Official MCP Registry API](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Openly-Useful%2Fcitewire/versions/0.3.2), active and verified 2026-12-16
+- Public record: [Official MCP Registry API](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Openly-Useful%2Fcitewire/versions/0.4.0), active and verified 2026-12-16
 
 ### 2. GitHub MCP Registry
 
@@ -210,7 +213,7 @@ Record:
 - Publication path: not selected
 - Public record: not verified
 - Blocker: publishing requires an MCPB bundle or a verified public HTTP endpoint;
-  the 0.3.2 distribution provides the npm stdio package only.
+  the 0.4.0 distribution provides the npm stdio package only.
 
 ### 4. Glama
 
