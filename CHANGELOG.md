@@ -7,6 +7,20 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+### Added
+
+- Compare a DOI and optional bibliographic fields with Crossref using
+  `citewire.verify`. Missing metadata and conflicting fields are distinguished.
+  Verification requires an enabled Crossref provider and public contact.
+- Save selected results with `citewire collection`. Reopen, check, back up,
+  restore and export local collections as Markdown, BibTeX, RIS or APA-style
+  drafts. Choose option 4 in the terminal menu for the command list.
+- MCP clients retain read-only access to research tools. Collection files
+  stay under CLI control. Reporting stays opt-in and excludes verification
+  and collection commands.
+
 ## [0.3.2] - 2026-12-16
 
 ### Fixed
@@ -115,7 +129,8 @@ Community usage reporting remains off by default.
 - Stdio and Streamable HTTP transports
 - Zero-dependency Node.js package and command-line interface
 
-[Unreleased]: https://github.com/Openly-Useful/citewire/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/Openly-Useful/citewire/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Openly-Useful/citewire/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/Openly-Useful/citewire/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Openly-Useful/citewire/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Openly-Useful/citewire/compare/v0.2.0...v0.3.0

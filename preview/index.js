@@ -2,7 +2,6 @@
 import {pathToFileURL} from 'node:url';
 import {createCitewire,createServer,loadConfig} from '../src/index.js';
 import {runStdio} from '../src/transports/stdio.js';
-import {verifyTool} from './verify.js';
 import {coverageTool} from './coverage.js';
 
 export function createPreview(config={}) {
@@ -10,7 +9,7 @@ export function createPreview(config={}) {
   return createServer({
     serverInfo:{name:'citewire',version:'0.4.0-preview.1'},
     instructions:'Unpublished preview. Check source records. Citation matches refer to metadata only. Missing coverage is unknown. Reporting is off.',
-    tools:[...core.tools,...[verifyTool(config),coverageTool(config)].filter(Boolean)],
+    tools:[...core.tools,coverageTool(config)].filter(Boolean),
     resources:core.resources,resourceTemplates:core.resourceTemplates
   });
 }

@@ -5,6 +5,7 @@ import {ProviderError} from '../provider-error.js';
 import {incompleteResponse} from '../providers/util.js';
 import {originalFetch} from '../providers/request-gate.js';
 import {record,mergeRecords,text} from './records.js';
+import {verifyTool} from './verify.js';
 import {formats,exportCitations} from './formats.js';
 
 const keys = new Map([
@@ -130,5 +131,8 @@ const exportTool={
 
 export function researchTools(config) {
   const available=sourceMap(config);
-  return available.size ? [searchTool(available),exportTool] : [];
+  const tools=available.size ? [searchTool(available),exportTool] : [];
+  const verify=verifyTool(config);
+  if (verify) tools.push(verify);
+  return tools;
 }

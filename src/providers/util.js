@@ -12,7 +12,7 @@ const PROJECT_URL = 'https://github.com/Openly-Useful/citewire';
 
 export function citewireUserAgent(mailto) {
   const contact = mailto ? `; mailto:${mailto}` : '';
-  return `citewire/0.3.2 (+${PROJECT_URL}${contact})`;
+  return `citewire/0.4.0 (+${PROJECT_URL}${contact})`;
 }
 
 const USER_AGENT = citewireUserAgent();

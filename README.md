@@ -22,7 +22,7 @@ collaboration, retained history, and support. See
 
 ## Terminal menu
 
-Run `npx -y citewire@0.3.2 menu` or `citewire menu` after installing the CLI.
+Run `npx -y citewire@0.4.0 menu` or `citewire menu` after installing the CLI.
 A bare `citewire` also opens the menu when stdin and stdout are both terminals.
 Choose providers and a client, review your choices and confirm before saving.
 Use `citewire menu --config ./research.json` to inspect an existing config or
@@ -49,7 +49,7 @@ to your MCP client, reconnect and ask it to try this search.
 
 [Setup guide](docs/product-guide.md) · [Provider requirements](docs/providers.md)
 
-## Optional reporting in 0.3.0
+## Optional reporting
 
 Community sends no usage reports by default. No config file or MCP request can
 enable them. Only a host operator should enable reporting, with permission from
@@ -76,7 +76,7 @@ to stop new reports. This does not erase prior reports.
 
 [Hosted playground, feedback and private dashboard](docs/insights.md)
 
-## Research workflow in 0.3.0
+## Research workflow
 
 Run `citewire init` to list provider choices. After reviewing provider terms,
 `citewire init --providers europepmc,dblp --client claude` creates a new config
@@ -86,6 +86,14 @@ Only `doctor --check-providers` contacts providers during setup.
 Use `citewire.search` with an explicit list of one to four enabled sources.
 It merges duplicate links and DOIs and reports source failures. Pass its
 items to `citewire.export` for Markdown, BibTeX, RIS or an APA-style draft.
+With Crossref enabled and a public contact configured, `citewire.verify`
+looks up a DOI and compares the supplied title, year and first author’s
+family name locally. A match confirms only the fields checked.
+
+Choose **4** in the terminal menu or run `citewire collection --help` to save
+selected results in a private local JSON file and export them later.
+Only the CLI can manage a collection. Collection commands and
+`citewire.verify` send no usage reports, even if MCP reporting is enabled.
 See the [research guide](docs/product-guide.md) for examples.
 
 ## What CiteWire is for

@@ -18,6 +18,7 @@ const USAGE = `citewire — MCP server for free news sources and free article AP
 Usage:
   citewire          Open the setup menu in a terminal. Piped input or output uses MCP stdio.
   citewire menu [--config <path>]
+  citewire collection --help   Manage local research collections
   citewire init [--providers <keys>] [--config <path>] [--client <id>] [--mailto <email>]
   citewire doctor [--config <path>] [--client <id>] [--check-providers]
   citewire [--config <path>] [--http [port]] [--report-usage]
@@ -80,6 +81,11 @@ function parseArgs(argv) {
 }
 
 async function main() {
+  if (process.argv[2] === 'collection') {
+    const { runCollection } = await import('../src/collection-cli.js');
+    process.exitCode = await runCollection(process.argv.slice(3));
+    return;
+  }
   let opts;
   try {
     opts = parseArgs(process.argv.slice(2));

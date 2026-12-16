@@ -164,9 +164,15 @@ export async function runMenu(opts) {
     console.log('  1  Customize providers and save a new config');
     console.log('  2  Check config and tools offline');
     console.log('  3  Print a client snippet');
+    console.log('  4  Show local research collection commands');
     console.log('  q  Quit at any prompt\n');
     while (true) {
-      const action = await ask('Choose 1, 2, 3 or q > ');
+      const action = await ask('Choose 1, 2, 3, 4 or q > ');
+      if (action === '4') {
+        const { collectionHelp } = await import('./collection-cli.js');
+        console.log(collectionHelp);
+        return 0;
+      }
       if (action === '1') return await customize(ask, path);
       if (action === '2' || action === '3') {
         const client = action === '3' ? await chooseClient(ask, false) : undefined;

@@ -13,7 +13,10 @@ export function httpLink(value) {
 }
 
 export function cleanDOI(input) {
+  // Validate before case folding. Dot segments change the DOI resolver path.
+  if (typeof input!=='string' || /[^ -~]/.test(input)) return '';
   const value=text(input,300).toLowerCase().replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/,'');
+  if (value.split('/').some(part=>part==='.' || part==='..')) return '';
   return /^10\.\d{4,9}\/[-._;()/:a-z0-9]+$/.test(value) ? value : '';
 }
 
