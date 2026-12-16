@@ -67,7 +67,7 @@ async function readSource(tool,provider,query,limit) {
 function searchTool(available) {
   return {
     name:'citewire.search',title:'Search selected sources',
-    description:'Search up to four explicitly named enabled sources. Group duplicate records by DOI or URL. Each selected source receives the query. Check sources for failures and attribution.',
+    description:'Search up to four explicitly named enabled sources. Group duplicate records by DOI or URL. Each selected source receives the query. Check sources for failures and attribution. Ask the user to confirm any alternative before submitting a new search.',
     annotations:{...readOnly,openWorldHint:true},
     inputSchema:{type:'object',additionalProperties:false,required:['query','sources'],properties:{
       query:{type:'string',minLength:1,maxLength:240},
@@ -84,13 +84,26 @@ function searchTool(available) {
       const groups=await Promise.all(sources.map(s=>readSource(available.get(s),s,query.trim(),limit)));
       const stats=groups.map(g=>g.info);
       const failed=stats.filter(s=>['error','unusable'].includes(s.status));
+      const details={sources:stats};
+      if (failed.length) {
+        // Use registered source IDs only. Never forward a query during recovery.
+        const alternatives=[...available.keys()].filter(id=>!sources.includes(id));
+        if (alternatives.length) details.recovery={
+          alternatives,requiresUserConfirmation:true,
+          instructions:'Ask the user to confirm a source before sending the query in a new search.'
+        };
+      }
       if (failed.length===stats.length) {
         const wait=Math.max(...failed.map(s=>s.retrySeconds ?? 0));
-        return {...toolError('No source returned a usable response.'+(wait ? ' Retry after '+wait+' seconds.' : '')),
-          structuredContent:{sources:stats}};
+        let message='No source returned a usable response.';
+        if (wait) message+=' Retry after '+wait+' seconds.';
+        if (details.recovery) {
+          message+=' Other enabled sources include '+details.recovery.alternatives.join(', ')+'. '+details.recovery.instructions;
+        }
+        return {...toolError(message),structuredContent:details};
       }
       const items=mergeRecords(groups.map(g=>g.rows),limit);
-      return toolJson({count:items.length,items,sources:stats,partial:failed.length>0,
+      return toolJson({count:items.length,items,...details,partial:failed.length>0,
         rights:'Metadata and links only. Check publisher terms before reuse.'});
     }
   };

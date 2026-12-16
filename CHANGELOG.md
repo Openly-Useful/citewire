@@ -7,6 +7,21 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-16
+
+### Fixed
+
+- When a selected research source fails, preserve usable results and suggest
+  other enabled sources. Switching sources requires an explicit choice.
+  Empty results do not trigger recovery.
+- Keep manual checks from consuming scheduled review days. Report a missed
+  or unsuccessful prior day when scheduled monitoring resumes.
+- Recheck provisional npm download counts on the existing schedule. Keep
+  search keywords available after a website provider error and clear stale
+  citations before the next search.
+
+Community usage reporting remains off by default.
+
 ## [0.3.1] - 2026-12-14
 
 ### Added
@@ -100,7 +115,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Stdio and Streamable HTTP transports
 - Zero-dependency Node.js package and command-line interface
 
-[Unreleased]: https://github.com/Openly-Useful/citewire/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Openly-Useful/citewire/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/Openly-Useful/citewire/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Openly-Useful/citewire/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Openly-Useful/citewire/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Openly-Useful/citewire/compare/d4d3b77992930486205cb6b8c43e0a771472f2be...v0.2.0

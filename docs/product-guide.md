@@ -1,6 +1,6 @@
 # CiteWire research and adoption guide
 
-## Set up Community 0.3.1 locally
+## Set up Community 0.3.2 locally
 
 Use the extracted package with a patched Node LTS release, version 22.13 or later.
 Keep the executable and configuration at stable paths. The examples run from
@@ -74,6 +74,14 @@ response means at least one source failed or returned unusable records.
 An empty response can mean the providers had no matches. If every source
 fails, the tool returns an error. Follow any indicated retry delay.
 
+If a selected source fails, `citewire.search` can suggest other enabled
+sources under `recovery.alternatives`. Show these choices to the user.
+Ask which source, if any, may receive the query. Only after confirmation,
+make a new search with the chosen source. For example, if Europe PMC fails
+and the user chooses OpenAlex, send `{"query":"solar storage","sources":["openalex"]}`.
+Keep usable results from the first search. CiteWire never automatically
+forwards a failed search to a different provider.
+
 Pass the returned items to `citewire.export`. The following is a fictional example.
 
 ```json
@@ -126,7 +134,7 @@ the unclassified group into a human count.
 
 ## Source preview 0.4.0-preview.1
 
-The preview is separate from the 0.3.1 npm distribution. From the source tree,
+The preview is separate from the 0.3.2 npm distribution. From the source tree,
 run `node preview/index.js --config ./research.json` after enabling the relevant
 providers in your file. Reporting is off. The examples below describe tool
 arguments. Calling the tools makes provider requests.

@@ -27,7 +27,7 @@ function jobs() {
       step('Store and verify review'),
       step('Record review hold','skipped')
     ]},
-    {...job,name:'dashboard-check',steps:[step('Validate protected dashboard')]}
+    {...job,name:'dashboard-check',steps:[step('Check report slot'),step('Validate protected dashboard')]}
   ];
 }
 async function check({runs=[run()],tasks=jobs(),options={},counts={}}={}) {
@@ -74,7 +74,7 @@ test('Eastern calendar boundaries work across DST and a UTC day rollover',async(
     run({id:305,created_at:'2027-07-06T03:59:59Z'}),run({created_at:'2027-07-06T13:15:00Z'})
   ]});
   assert.equal(result.scheduledVerified,true);
-  assert.equal(new URL(requests[0].url).searchParams.get('created'),'>=2027-07-06');
+  assert.equal(new URL(requests[0].url).searchParams.get('created'),'>=2027-07-05');
   assert.equal((await check({runs:[run({created_at:'2026-12-15T04:59:59Z'})]})).result.status,'missing');
 });
 
@@ -171,6 +171,7 @@ test('both modes require a current review pin and successful independent dashboa
     for (const mutate of [
       x=>x.pop(),x=>x[2].conclusion='skipped',x=>x[2].steps[0].conclusion='failure',
       x=>x[2].steps[0].conclusion='skipped',x=>x[2].steps[0].name='wrong',
+      x=>x[2].steps[1].conclusion='skipped',x=>x[2].steps[1].name='wrong',
       x=>x[2].steps.push(x[2].steps[0]),x=>x[1].conclusion='skipped'
     ]) {
       const tasks=jobs();
@@ -192,4 +193,39 @@ test('automatic follow-up binds the triggering run and never promotes a rehearsa
     assert.notEqual((await check({runs,options:{...options,triggerId}})).result.status,'verified');
   }
   assert.equal((await check({options:{triggerId:'312'}})).result.scheduledVerified,true);
+});
+
+test('a recovered scheduler reports a missing prior Eastern day without replaying it',async()=>{
+  const {result,requests}=await check();
+  assert.equal(result.scheduledVerified,true);
+  assert.equal(result.previousDay,'2026-12-14');
+  assert.equal(result.previousRun,'missing');
+  assert.equal(new URL(requests[0].url).searchParams.get('created'),'>=2026-12-14');
+  assert.equal(requests.length,2);
+  const prior=run({id:310,head_sha:other,created_at:'2026-12-14T14:25:00Z'});
+  for(const [items,expected] of [
+    [[prior],'completed'],[[{...prior,conclusion:'failure'}],'unsuccessful'],
+    [[{...prior,run_attempt:2}],'unsuccessful'],[[prior,{...prior,id:311}],'duplicate'],
+    [[{...prior,event:'workflow_dispatch'}],'missing'],
+    [[{...prior,created_at:'2026-12-14T04:15:00Z'}],'missing']
+  ]) {
+    const data=await check({runs:[run(),...items]});
+    assert.equal(data.result.previousRun,expected);
+    assert.equal(data.result.scheduledVerified,true);
+  }
+  const manual=await check({runs:[run({event:'workflow_dispatch'})],options:{event:'workflow_dispatch'}});
+  assert.equal(Object.hasOwn(manual.result,'previousRun'),false);
+});
+
+test('prior schedule coverage uses calendar dates across both DST transitions',async()=>{
+  for(const [stamp,prior,previousDay] of [
+    ['2027-03-15T04:05:00Z','2027-03-14T05:01:00Z','2027-03-14'],
+    ['2027-11-08T04:55:00Z','2027-11-07T03:59:00Z','2027-11-06']
+  ]){
+    const {result}=await check({options:{now:Date.parse(stamp)+1000},runs:[
+      run({created_at:stamp}),run({id:308,created_at:prior})
+    ]});
+    assert.equal(result.previousDay,previousDay);
+    assert.equal(result.previousRun,'completed');
+  }
 });

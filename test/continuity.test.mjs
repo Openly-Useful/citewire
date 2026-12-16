@@ -5,15 +5,15 @@ import * as continuity from '../.github/scripts/product-review.mjs';
 const now = Date.parse('2026-12-15T14:15Z');
 const run = {number:5,sha:'a'.repeat(40),event:'schedule',attempt:1};
 const day = 86400000;
-const grant = {sha:run.sha,first:5,slots:9,from:now-day,until:now+8.5*day};
+const grant = {sha:run.sha,firstDay:'2026-12-15',slots:9,from:now-day,until:now+8.5*day};
 
 test('hold before accessing the key on manual, replay, unverified, expired or exhausted windows',()=>{
   for (const [changes,g] of [
     [{},null],[{},{}],[{event:'workflow_dispatch'},grant],[{sha:'b'.repeat(40)},grant],
-    [{attempt:2},grant],[{number:14},grant],[{},{...grant,until:now+120000}]
+    [{attempt:2},grant],[{number:0},grant],[{},{...grant,until:now+120000}]
   ]) assert.equal(continuity.windowState({...run,...changes},g,now),'hold');
   assert.equal(continuity.windowState(run,grant,now),'ready');
-  assert.equal(continuity.windowState({...run,number:12},grant,now),'ending');
+  assert.equal(continuity.windowState({...run,number:120},grant,now+7*day),'ending');
   assert.equal(continuity.windowState(run,{...grant,until:now+day},now),'ending');
 });
 test('public activity comparison survives without an API key and excludes open partial days',()=>{
@@ -60,4 +60,39 @@ test('dashboard schedule accepts one first attempt today, suppresses duplicates,
   assert.equal(due([],manual),false);
   assert.equal(due([],manual,'5'),true);
   assert.equal(due([],manual,'4'),false);
+});
+
+test('calendar grants ignore workflow number gaps and expire missed days without carrying them forward',()=>{
+  const window={...grant,firstDay:'2026-12-16',slots:7,until:now+10*day};
+  const scheduled={...run,number:9999};
+  assert.equal(continuity.windowState(scheduled,window,now),'hold');
+  assert.equal(continuity.windowState(scheduled,window,now+day),'ready');
+  assert.equal(continuity.windowState(scheduled,window,now+5*day),'ready');
+  assert.equal(continuity.windowState(scheduled,window,now+6*day),'ending');
+  assert.equal(continuity.windowState(scheduled,window,now+7*day),'ending');
+  assert.equal(continuity.windowState(scheduled,window,now+8*day),'hold');
+});
+
+test('calendar boundaries use Eastern dates across both daylight-saving changes',()=>{
+  for (const [firstDay,start,end] of [
+    ['2027-03-14','2027-03-14T05:00Z','2027-03-15T04:00Z'],
+    ['2027-11-07','2027-11-07T04:00Z','2027-11-08T05:00Z']
+  ]){
+    const from=Date.parse(start),until=Date.parse(end);
+    const g={sha:run.sha,firstDay,slots:1,from:from-day,until:until+day};
+    assert.equal(continuity.allowed(run,g,from-1),false);
+    assert.equal(continuity.allowed(run,g,from),true);
+    assert.equal(continuity.allowed(run,g,until-1),true);
+    assert.equal(continuity.allowed(run,g,until),false);
+  }
+});
+
+test('malformed, legacy and mixed grants cannot authorize an API request',()=>{
+  const {firstDay,...rest}=grant;
+  const invalid=[
+    {...rest,first:5},{...grant,first:5},{...grant,reconciled:123},rest,
+    ...['2026-12-5','2026-11-45','2026-12-15T00:00:00Z',null,[firstDay]].map(firstDay=>({...rest,firstDay})),
+    ...[0,-1,1.1,32,'1'].map(slots=>({...grant,slots}))
+  ];
+  for (const g of invalid) assert.equal(continuity.allowed(run,g,now),false,JSON.stringify(g));
 });

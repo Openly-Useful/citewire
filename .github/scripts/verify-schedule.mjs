@@ -45,19 +45,24 @@ export async function verify({event,triggerId,sha,reviewHead,token,now=Date.now(
   }
   try {
     const today = eastern.format(now);
-    // UTC midnight of the Eastern date precedes Eastern midnight. Filter the overlap locally.
+    // Check yesterday as well so a missed day remains visible when both timers resume.
+    // Subtract a calendar date, not 24 hours of local time across a DST transition.
+    const previousDay = new Date(Date.parse(today)-86400000).toISOString().slice(0,10);
     // Never filter scheduled failures or stale revisions out of duplicate detection.
     const query = new URLSearchParams(scheduled
-      ? {event,branch:'main',created:'>='+today,per_page:'100'}
+      ? {event,branch:'main',created:'>='+previousDay,per_page:'100'}
       : {event,branch:'main',status:'success',head_sha:sha,per_page:'1'});
     const {workflow_runs:runs,total_count:count} = await read('workflows/operations.yml/runs?'+query);
     if (!Array.isArray(runs) || !Number.isSafeInteger(count) || count<0 ||
         runs.length!==(scheduled ? count : Math.min(count,1))) return fail('incomplete-list');
-    const candidates = [];
+    const candidates = [], previous = [];
     for (const run of runs) {
       const time = Date.parse(run.created_at);
       if (!Number.isFinite(time) || time>now) return fail('invalid-date');
-      if (!scheduled || eastern.format(time)===today) candidates.push(run);
+      const day = eastern.format(time);
+      if (!scheduled || day===today) candidates.push(run);
+      if (scheduled && day===previousDay && run.event==='schedule' && run.head_branch==='main' &&
+          run.repository?.id===1335526820 && run.workflow_id===454248379) previous.push(run);
     }
     if (!candidates.length) return fail('missing');
     if (candidates.length!==1) return fail('duplicate');
@@ -76,11 +81,19 @@ export async function verify({event,triggerId,sha,reviewHead,token,now=Date.now(
       'Run independent regression fixtures without credentials'];
     if (!checks || !required.every(name=>succeeded(unique(checks.steps,name)))) return fail('public-unverified');
     const dashboard = successfulJob(data.jobs,'dashboard-check',run);
-    if (!dashboard || !succeeded(unique(dashboard.steps,'Validate protected dashboard'))) return fail('dashboard-unverified');
+    if (!dashboard || !succeeded(unique(dashboard.steps,'Check report slot')) ||
+        !succeeded(unique(dashboard.steps,'Validate protected dashboard'))) return fail('dashboard-unverified');
     const review = reviewOutcome(data.jobs,run);
     if (!review) return fail('review-unverified');
-    return {mode,status:'verified',runId:run.id,day:eastern.format(Date.parse(run.created_at)),
+    const result = {mode,status:'verified',runId:run.id,day:eastern.format(Date.parse(run.created_at)),
       scheduledVerified:scheduled,review};
+    if (scheduled) {
+      // This describes only run-level history. Never certify yesterday's jobs from today's receipt.
+      result.previousDay = previousDay;
+      result.previousRun = !previous.length ? 'missing' : previous.length>1 ? 'duplicate' :
+        previous[0].run_attempt===1 && succeeded(previous[0]) ? 'completed' : 'unsuccessful';
+    }
+    return result;
   } catch {
     return fail('unavailable');
   }
@@ -93,5 +106,8 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
     triggerId:follow ? (process.env.SOURCE_ID || '') : undefined,sha:process.env.GITHUB_SHA,
     reviewHead:process.env.CITEWIRE_REVIEW_HEAD, token:process.env.GH_TOKEN});
   console.log(JSON.stringify(result));
+  if (result.previousRun && result.previousRun!=='completed') {
+    console.log('::warning::Check the prior daily run for '+result.previousDay+' ('+result.previousRun+').');
+  }
   if (result.status!=='verified') process.exitCode=1;
 }
