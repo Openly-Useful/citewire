@@ -19,7 +19,8 @@ export const collectionHelp=`Local research collections
 Search reads keywords from stdin and contacts only the named enabled sources.
 Add accepts a search response, an array or a single citation. Select by position
 starting at 1. List shows stable IDs. Verify sends the DOI and your configured
-public contact to Crossref. The other commands run offline. Reporting is off.
+public contact to Crossref. A surname supplied for comparison stays in your
+latest saved check. The other commands run offline. Reporting is off.
 Choose a private folder outside shared or synced locations. Backup creates a
 new file. To restore, back up the saved copy to a new path.`;
 
@@ -79,7 +80,7 @@ async function verify(file,id,config,firstAuthor){
   if(firstAuthor)args.firstAuthor=firstAuthor;
   // A network wait must never hold the writer lock. Recheck the item at commit.
   const result=await call(config,'citewire.verify',args);
-  await updateCollection(file,doc=>applyVerification(doc,item,result));
+  await updateCollection(file,doc=>applyVerification(doc,item,{...result,suppliedFirstAuthor:firstAuthor}));
   return print({id:item.id,...result});
 }
 

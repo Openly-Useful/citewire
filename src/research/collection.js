@@ -26,6 +26,16 @@ function distinctSources(sources) {
   return [...unique.values()];
 }
 
+function resolverDOI(link) {
+  const url=new URL(link);
+  if(!['doi.org','dx.doi.org'].includes(url.hostname.replace(/\.$/,'')))return null;
+  let path;
+  try{path=decodeURIComponent(url.pathname.slice(1));}catch{requireValid(false);}
+  const doi=cleanDOI(path);
+  requireValid(doi && doi===path.toLowerCase());
+  return doi;
+}
+
 function citation(input) {
   requireValid(object(input));
   const title=field(input.title,1000);
@@ -33,9 +43,6 @@ function citation(input) {
   requireValid(input.doi==null || doiField);
   const url=input.url==null && doiField ? 'https://doi.org/'+doiField : httpLink(input.url);
   requireValid(url);
-  const linked=cleanDOI(url);
-  requireValid(!(linked && doiField && linked!==doiField));
-  const doi=doiField||linked||null;
   const year=input.year??null;
   requireValid(year===null || (Number.isInteger(year)&&year>=1000&&year<=2999));
   const authors=input.authors??[];
@@ -44,11 +51,16 @@ function citation(input) {
   const sources=input.sources??[{provider:input.provider??'manual',url}];
   requireValid(Array.isArray(sources)&&sources.length>0&&sources.length<=64);
   const links=distinctSources(sources.map(source));
-  for(const entry of links){
-    const other=cleanDOI(entry.url);
-    requireValid(!other || !doi || other===doi);
-  }
+  const alternate=input.alternateUrls??[];
+  requireValid(Array.isArray(alternate)&&alternate.length<=64);
+  const alternateUrls=[...new Set(alternate.map(httpLink))];
+  requireValid(alternateUrls.every(Boolean));
+  const urls=[url,...links.map(s=>s.url),...alternateUrls];
+  const ids=new Set([doiField,...urls.map(resolverDOI)].filter(Boolean));
+  requireValid(ids.size<=1);
+  const doi=ids.values().next().value??null;
   return {title,url,doi,year,authors:authors.map(a=>field(a,200)),venue,
+    ...(alternateUrls.length?{alternateUrls}:{}),
     ...(input.observed==null?{}:{observed:field(input.observed,32)}),sources:links};
 }
 
@@ -75,6 +87,7 @@ function verification(data,doi) {
   requireValid((status==='mismatch')===!!mismatches.length);
   requireValid(status!=='metadata_match' || !missing.length);
   return {provider:'Crossref',requestedDOI:doi,status,checked,missing,mismatches,
+    ...(checked.includes('firstAuthor')?{suppliedFirstAuthor:field(data.suppliedFirstAuthor,200)}:{}),
     checkedAt:timestamp(data.checkedAt)};
 }
 
@@ -96,10 +109,15 @@ export function validateCollection(doc) {
 // An ambiguous shared URL never joins two distinct DOIs. Build the alias
 // map from the whole batch before considering DOI-less rows.
 function links(row) {
-  return [...new Set([row.url,...row.sources.map(s=>s.url)].map(canonicalKey))];
+  return [...new Set([row.url,...row.sources.map(s=>s.url),...(row.alternateUrls??[])].map(canonicalKey))];
 }
 function merge(existing,next) {
   existing.sources=distinctSources([...existing.sources,...next.sources]);
+  const primary=new Set([existing.url,...existing.sources.map(s=>s.url)]);
+  const aliases=new Set([...(existing.alternateUrls??[]),next.url,...(next.alternateUrls??[])]);
+  const alternateUrls=[...aliases].filter(url=>!primary.has(url));
+  if(alternateUrls.length)existing.alternateUrls=alternateUrls;
+  else delete existing.alternateUrls;
   if(!existing.doi && next.doi)existing.doi=next.doi;
   if(existing.year===null && next.year!==null){
     existing.year=next.year;

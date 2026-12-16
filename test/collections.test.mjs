@@ -152,7 +152,29 @@ test('search to saved verification in separate processes, provider errors leave 
   assert.equal(last.status,'metadata_match');
   assert.deepEqual(last.checked,['doi','title','firstAuthor','year']);
   assert.ok(Date.parse(last.checkedAt));
-  assert.doesNotMatch(saved,/Smith|operator@|photovoltaics|private-marker/);
+  assert.equal(last.suppliedFirstAuthor,'Smith');
+  assert.doesNotMatch(saved,/operator@|photovoltaics|private-marker/);
   assert.match(invoke(check,'',1,true),/unchanged/);
   assert.equal(readFileSync(file,'utf8'),saved);
+});
+
+test('save alternate primary links even if a merged citation has different source URLs',()=>{
+  const doc=addRecords(emptyCollection(),row);
+  const url='https://test.example/alternate';
+  addRecords(doc,{...row,url,sources:[{provider:'openalex',url:'https://openalex.org/W2'}]});
+  assert.deepEqual(doc.items[0].alternateUrls,[url]);
+  const reopened=JSON.parse(JSON.stringify(doc));
+  addRecords(reopened,{title:'Repeat',url});
+  assert.equal(reopened.items.length,1);
+});
+
+test('reject conflicting DOI resolver links across citation and provenance, including encoded paths',()=>{
+  const a='https://doi.org/10.1000/abc';
+  for(const url of ['https://doi.org/10.1000/b?utm_source=test','https://dx.doi.org/10.1000/b#page',
+    'https://doi.org/10.1000%2Fb','https://doi.org/%zzz','https://doi.org/not-a-doi']){
+    assert.throws(()=>addRecords(emptyCollection(),{...row,url}),{code:'EINVAL'});
+    assert.throws(()=>addRecords(emptyCollection(),{...row,doi:null,url:a,sources:[{provider:'ref',url}]}),{code:'EINVAL'});
+  }
+  const doc=addRecords(emptyCollection(),{...row,doi:null,sources:[{provider:'ref',url:a+'?utm_source=test'}]});
+  assert.equal(doc.items[0].doi,row.doi.toLowerCase());
 });

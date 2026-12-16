@@ -167,7 +167,10 @@ citewire collection list solar.json
 The file persists between terminal sessions. Use the saved ID from `list`
 for a record with a DOI. The following example checks ID 1. To compare a
 first author as well, append `--first-author Smith` using the actual surname.
-A successful lookup saves its time, outcome and field names. A provider
+A successful lookup saves its time, outcome and field names. When you
+supply a surname, the check records it locally as `suppliedFirstAuthor`.
+This compares the name you entered. CiteWire does not infer surnames from
+the saved author list. A provider
 error leaves the previous check intact. A Crossref `not_found` is inconclusive.
 
 ```sh
