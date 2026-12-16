@@ -47,7 +47,7 @@ test('news.about works with no fetch injected at all', async () => {
   const about = byName(tools, 'news.about');
   const res = await about.handler({});
   assert.equal(res.isError, false);
-  assert.equal(res.structuredContent.server.version, '0.3.2');
+  assert.equal(res.structuredContent.server.version, '0.4.0');
   assert.equal(res.content[0].type, 'text');
   assert.match(res.content[0].text, /Example News|news\.example/);
 });
@@ -61,7 +61,7 @@ test('news.list passes only provided args as query params', async () => {
   assert.equal(fetch.calls.length, 1);
   assert.equal(
     fetch.calls[0].init.headers['User-Agent'],
-    'citewire/0.3.2 (+https://github.com/Openly-Useful/citewire)',
+    'citewire/0.4.0 (+https://github.com/Openly-Useful/citewire)',
   );
   const requested = new URL(fetch.calls[0].url);
   assert.equal(requested.searchParams.get('q'), 'energy');

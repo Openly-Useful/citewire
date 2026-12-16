@@ -29,7 +29,7 @@ export function createCitewire(config = {}, options = {}) {
     ...researchTools(validated),
   ];
   const server = createServer({
-    serverInfo: validated.serverInfo ?? { name: 'citewire', version: '0.3.2' },
+    serverInfo: validated.serverInfo ?? { name: 'citewire', version: '0.4.0' },
     instructions: validated.instructions ?? DEFAULT_INSTRUCTIONS,
     tools,
     resources: communityResources(validated),

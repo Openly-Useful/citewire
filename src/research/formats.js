@@ -54,6 +54,13 @@ function formatOne({title,doi,url,year,authors,venue},i,format) {
 export function exportCitations(items,format) {
   if (!formats.includes(format) || !Array.isArray(items) || !items.length || items.length>25)
     throw new Error('Invalid format or number of references');
+  return exportCollection(items,format);
+}
+
+// Only the local CLI can export a whole collection. Preserve the 25-item MCP limit.
+export function exportCollection(items,format) {
+  if (!formats.includes(format) || !Array.isArray(items) || !items.length || items.length>1000)
+    throw new Error('Invalid collection export');
   const body=items.map((item,i)=>formatOne(validate(item),i,format));
   return {format,count:items.length,text:body.join(format==='ris' ? '\r\n\r\n' : '\n\n'),
     ...(format==='apa' ? {note:'APA-style draft. Check names, dates and publication details against each source.'} : {})};
