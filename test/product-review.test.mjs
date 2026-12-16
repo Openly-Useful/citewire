@@ -5,7 +5,7 @@ import {periods, allowed, activity, draft, history} from '../.github/scripts/pro
 const now = Date.parse('2026-12-16T14:15Z');
 const sha = 'a'.repeat(40);
 const run = {sha,number:3,attempt:1,event:'schedule',id:111};
-const grant = {sha,first:2,slots:10,from:now-86400000,until:now+7*86400000};
+const grant = {sha,firstDay:'2026-12-15',slots:8,from:now-86400000,until:now+7*86400000};
 const facts = {version:'0.3.1',issues:2,pulls:0,truncated:false};
 const prior = {id:110,run_number:2,created_at:'2026-12-15T14:15Z',event:'schedule',
   head_branch:'main',run_attempt:1,status:'completed'};
@@ -20,7 +20,7 @@ test('latest completed week and first Tuesday catch up once, on Eastern dates',(
 });
 test('grant slots cannot be reused on replay, wrong head, or after cutoff',()=>{
   assert.ok(allowed(run,grant,now));
-  for(const changes of [{attempt:2},{number:12},{number:1},{sha:'b'.repeat(40)},{event:'push'}])
+  for(const changes of [{attempt:2},{number:0},{number:1.5},{event:'workflow_dispatch'},{sha:'b'.repeat(40)},{event:'push'}])
     assert.equal(allowed({...run,...changes},grant,now),false);
   for(const changes of [{slots:32},{from:now+1},{until:now+1000},{until:now+40*86400000}])
     assert.equal(allowed(run,{...grant,...changes},now),false);
@@ -79,13 +79,34 @@ test('distinguish output exhaustion from missing text or unsafe receipts without
     assert.equal(calls,1);
   }
 });
-test('a reconciled failed rehearsal permits only a new manual check, never replay of a saved review',async()=>{
+test('same-day manual failures cannot be reconciled into model access',async()=>{
   const sameDay = {...prior,event:'workflow_dispatch',created_at:new Date(now).toISOString()};
   const failed = async()=>({total_count:1,jobs:[{name:'product-review',steps:[
     {name:'Store and verify review',conclusion:'failure'}]}]});
   const manual = {...run,event:'workflow_dispatch'};
-  await assert.rejects(history([sameDay],manual,now,failed,109));
-  await assert.rejects(history([sameDay],manual,now,async()=>jobs,110));
-  await assert.rejects(history([sameDay],run,now,failed,110));
-  assert.deepEqual(await history([sameDay],manual,now,failed,110),[]);
+  await assert.rejects(history([sameDay],manual,now,failed));
+  await assert.rejects(history([sameDay],manual,now,async()=>jobs));
+  await assert.rejects(history([sameDay],run,now,failed));
+  const held=async()=>({total_count:1,jobs:[{name:'product-review',steps:[
+    {name:'Store and verify review',conclusion:'skipped'}]}]});
+  assert.deepEqual(await history([sameDay],run,now,held),[]);
+});
+test('any competing scheduled attempt blocks the day even before it has a write receipt',async()=>{
+  for(const status of ['queued','pending','in_progress','completed']){
+    const other = {...prior,status,created_at:'2026-12-16T13:15Z'};
+    await assert.rejects(history([other],run,now,async()=>({total_count:0,jobs:[]})));
+  }
+});
+test('manual dispatch, reruns and midnight rollover cannot send a request even via draft',async()=>{
+  let calls=0;
+  const args={key:'fixture',run,now,grant,facts,rows:[],completed:[],clock:()=>now,
+    request:async()=>{calls++;return {ok:false}}};
+  for(const changes of [{event:'workflow_dispatch'},{attempt:2}]){
+    assert.equal(await draft({...args,run:{...run,...changes}}),'blocked');
+  }
+  const legacy={sha,from:grant.from,until:grant.until,first:2,slots:8};
+  assert.equal(await draft({...args,run:{...run,event:'workflow_dispatch'},grant:legacy}),'blocked');
+  const midnight=Date.parse('2026-12-17T05:00Z');
+  assert.equal(await draft({...args,now:midnight-1000,clock:()=>midnight}),'blocked');
+  assert.equal(calls,0);
 });

@@ -20,39 +20,48 @@ export function periods(t, completed=[]) {
   return due.filter(x=>!completed.includes(x));
 }
 
-// Preallocate one non-reusable slot per workflow number. A rerun cannot use a
-// second slot. Require a new grant after at most 31 slots or a change to main.
+// Allocate one slot per Eastern date. Subtract the calendar labels as UTC
+// dates so that a 23-hour or 25-hour day still consumes exactly one slot.
+// Missed dates expire. Manual runs never consume or extend this grant.
+function remaining(run,g,t) {
+  if (!g || typeof g!=='object' || Array.isArray(g) || Object.keys(g).length!==5 ||
+      !['sha','from','until','firstDay','slots'].every(name=>Object.hasOwn(g,name)) ||
+      typeof g.sha!=='string' || !/^[a-f0-9]{40}$/.test(g.sha) || run?.sha!==g.sha ||
+      run.event!=='schedule' || run.attempt!==1 || !count(run.number) || run.number<1 ||
+      ![g.slots,g.from,g.until,t].every(count) || g.slots<1 || g.slots>31 ||
+      g.until>8640000000000000 || g.from>t || t+120000>=g.until || g.until-g.from>31*day ||
+      typeof g.firstDay!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(g.firstDay)) return 0;
+  const first = Date.parse(g.firstDay);
+  if (!Number.isFinite(first) || date(first)!==g.firstDay) return 0;
+  const elapsed = (Date.parse(eastern(t))-first)/day;
+  return elapsed>=0 && elapsed<g.slots ? g.slots-elapsed : 0;
+}
+
 export function allowed(run,g,t) {
-  return !!g && /^[a-f0-9]{40}$/.test(run.sha) && run.sha===g.sha &&
-    ['schedule','workflow_dispatch'].includes(run.event) && run.attempt===1 &&
-    [run.number,g.first,g.slots,g.from,g.until,t].every(count) && g.first>0 &&
-    g.slots<=31 && run.number>=g.first && run.number<g.first+g.slots &&
-    g.from<=t && t+120000<g.until && g.until-g.from<=31*day;
+  return remaining(run,g,t)>0;
 }
 
-// Only scheduled first attempts can spend an authorized slot. Rechecking
-// the same window at the point of use also handles a delayed runner.
 export function windowState(run,grant,now) {
-  if (run.event!=='schedule' || !allowed(run,grant,now)) return 'hold';
-  return grant.until-now<=2*day || run.number>=grant.first+grant.slots-2 ? 'ending':'ready';
+  const daysLeft = remaining(run,grant,now);
+  if (!daysLeft) return 'hold';
+  return grant.until-now<=2*day || daysLeft<=2 ? 'ending':'ready';
 }
 
-export async function history(runs,run,now,read,reconciled) {
+export async function history(runs,run,now,read) {
   const completed = new Set();
   for (const past of runs) {
     if (past.id===run.id || past.head_branch!=='main') continue;
     const time = Date.parse(past.created_at);
     if (!Number.isFinite(time) || !count(past.id)) throw Error();
+    // Even a failed, queued or incomplete schedule reserves its day. A
+    // manual dashboard rehearsal without a model write does not.
+    if (past.event==='schedule' && eastern(time)===eastern(now)) throw Error();
     if (time<now-36*day || past.status==='queued' || past.status==='pending') continue;
     const result = await read('/actions/runs/'+past.id+'/attempts/1/jobs');
     if (result.total_count!==result.jobs.length) throw Error();
     const write = result.jobs.find(j=>j.name==='product-review')?.steps
       ?.find(s=>s.name==='Store and verify review');
     if (!write || write.conclusion==='skipped') continue;
-    // A reviewed, failed rehearsal can be superseded by a new manual slot
-    // only after the operator reconciles that exact request with the provider.
-    if (past.id===reconciled && past.event==='workflow_dispatch' &&
-        run.event==='workflow_dispatch' && write.conclusion==='failure') continue;
     if (eastern(time)===eastern(now)) throw Error();
     if (write.conclusion==='success' && past.event==='schedule') {
       for (const p of periods(time)) completed.add(p);
@@ -184,9 +193,9 @@ async function main(env) {
   const runs = await read('/actions/workflows/operations.yml/runs?branch=main&per_page=100&created=%3E='+date(now-37*day));
   if (runs.total_count!==runs.workflow_runs.length) throw Error();
   const current = runs.workflow_runs.find(r=>r.id===run.id);
-  if (current?.workflow_id!==454248379 || current.head_sha!==run.sha || current.event!==run.event ||
-      current.run_number!==run.number || eastern(Date.parse(current.created_at))!==eastern(now)) throw Error();
-  const completed = await history(runs.workflow_runs,run,now,read,grant.reconciled);
+  if (!reportDue(run,runs.workflow_runs.filter(r=>r.event==='schedule'),now) ||
+      Date.parse(current.created_at)<grant.from || Date.parse(current.created_at)>now) throw Error();
+  const completed = await history(runs.workflow_runs,run,now,read);
   const facts = await observe(env.GH_TOKEN);
   const rows = await recentRows(read,now);
   if ((await read('/commits/main')).sha!==run.sha) return 'blocked';

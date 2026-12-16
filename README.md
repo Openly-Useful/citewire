@@ -22,7 +22,7 @@ collaboration, retained history, and support. See
 
 ## Terminal menu
 
-Run `npx -y citewire@0.3.1 menu` or `citewire menu` after installing the CLI.
+Run `npx -y citewire@0.3.2 menu` or `citewire menu` after installing the CLI.
 A bare `citewire` also opens the menu when stdin and stdout are both terminals.
 Choose providers and a client, review your choices and confirm before saving.
 Use `citewire menu --config ./research.json` to inspect an existing config or

@@ -211,3 +211,72 @@ test('a later source linking the DOI and URL coalesces earlier results before li
     }
   }
 });
+
+test('a total outage offers only enabled, unqueried search sources and waits for a fresh request',async()=>{
+  const requests=[];
+  const server=createCitewire({providers:{
+    europepmc:{enabled:true},openalex:{enabled:true},dblp:{enabled:false},
+    hackernews:{enabled:true}
+  },fetch:async url=>{
+    const host=new URL(url).hostname;
+    requests.push(host);
+    if(host==='api.openalex.org')return Response.json({results:[{title:'Wind',doi:'10.1200/abc'}]});
+    return new Response('private body',{status:429,headers:{'retry-after':'90'}});
+  }});
+  const result=await search(server,['europepmc']);
+  assert.equal(result.isError,true);
+  assert.deepEqual(requests,['www.ebi.ac.uk']);
+  assert.deepEqual(result.structuredContent.recovery?.alternatives,['openalex']);
+  assert.equal(result.structuredContent.recovery.requiresUserConfirmation,true);
+  assert.match(result.content[0].text,/90 seconds/);
+  assert.match(result.content[0].text,/openalex/);
+  assert.match(result.content[0].text,/user.*confirm/i);
+  assert.doesNotMatch(JSON.stringify(result),/private body|offshore wind|dblp|hackernews/);
+  const next=await search(server,['openalex']);
+  assert.deepEqual(requests,['www.ebi.ac.uk','api.openalex.org']);
+  assert.equal(next.structuredContent.count,1);
+  assert.equal(next.structuredContent.recovery,undefined);
+});
+
+test('partial failures preserve linked results and offer the same recovery to text clients',async()=>{
+  for(const failure of ['error','unusable']){
+    const calls=[];
+    const server=createCitewire({providers:{
+      openalex:{enabled:true},europepmc:{enabled:true},arxiv:{enabled:true}
+    },fetch:async url=>{
+      const host=new URL(url).hostname;
+      calls.push(host);
+      if(host==='www.ebi.ac.uk')return Response.json(europe);
+      if(failure==='error')throw Error('private exception');
+      return Response.json({results:[{title:'private field',id:'javascript:private'}]});
+    }});
+    const result=await search(server,['openalex','europepmc']);
+    const body=result.structuredContent;
+    assert.equal(result.isError,false);
+    assert.deepEqual(calls.sort(),['api.openalex.org','www.ebi.ac.uk']);
+    assert.equal(body.partial,true);
+    assert.equal(body.sources[0].status,failure);
+    assert.equal(body.items[0].url,'https://doi.org/10.1200/abc');
+    assert.deepEqual(body.recovery?.alternatives,['arxiv']);
+    assert.equal(body.recovery.requiresUserConfirmation,true);
+    assert.match(body.recovery.instructions,/user.*confirm/i);
+    assert.deepEqual(JSON.parse(result.content[0].text).recovery,body.recovery);
+    assert.doesNotMatch(JSON.stringify(result),/private|offshore wind/);
+  }
+});
+
+test('empty searches and exhausted source lists do not suggest switching',async()=>{
+  const server=createCitewire({providers:{openalex:{enabled:true},europepmc:{enabled:true}},
+    fetch:async url=>url.includes('openalex')?Response.json({results:[]}):new Response(null,{status:503})});
+  const empty=await search(server,['openalex']);
+  assert.equal(empty.structuredContent.partial,false);
+  assert.equal(empty.structuredContent.recovery,undefined);
+  const exhausted=await search(server,['openalex','europepmc']);
+  assert.equal(exhausted.structuredContent.partial,true);
+  assert.equal(exhausted.structuredContent.recovery,undefined);
+  const single=createCitewire({providers:{europepmc:{enabled:true}},fetch:async()=>new Response(null,{status:503})});
+  const down=await search(single,['europepmc']);
+  assert.equal(down.isError,true);
+  assert.equal(down.structuredContent.recovery,undefined);
+  assert.doesNotMatch(down.content[0].text,/confirm|undefined/);
+});
