@@ -144,6 +144,7 @@ arguments. Calling the tools makes provider requests.
   The lookup sends the DOI and operator contact to [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/).
   Other fields are compared locally. A DOI alone yields `doi_found` on a hit.
   Supplied metadata can yield `metadata_match`, `incomplete` or `mismatch`.
+  A pending, partial or malformed provider response cannot confirm a match.
   A missing record is inconclusive. A match says nothing about article
   quality, retraction status or support for a specific claim.
 - `citewire.coverage` needs `gdelt-doc` enabled. Try

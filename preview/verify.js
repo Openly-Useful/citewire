@@ -72,6 +72,13 @@ export function verifyTool(config) {
           }
           return toolError('Crossref lookup unavailable.');
         }
+        // A pending job or a partial response may contain convincing but
+        // provisional metadata. Require the final JSON work response.
+        const media=res.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+        if (res.status!==200 || !['application/json','application/vnd.crossref-api-message+json'].includes(media)) {
+          await res.body?.cancel().catch(()=>{});
+          return toolError('Crossref lookup unavailable.');
+        }
         const chunks=[];
         let size=0;
         for await(const chunk of res.body) {
@@ -80,7 +87,12 @@ export function verifyTool(config) {
           chunks.push(chunk);
         }
         const json=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        return check(args,json?.message,doi);
+        if (!json || typeof json!=='object' || Array.isArray(json) ||
+            (Object.hasOwn(json,'status') && json.status!=='ok') ||
+            (Object.hasOwn(json,'message-type') && json['message-type']!=='work')) {
+          return toolError('Crossref lookup unavailable.');
+        }
+        return check(args,json.message,doi);
       } catch {
         return toolError('Crossref lookup unavailable.');
       } finally { busy=false; }
