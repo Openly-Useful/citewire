@@ -29,7 +29,7 @@ function reviewOutcome(jobs,run) {
   return null;
 }
 
-export async function verify({event,sha,reviewHead,token,now=Date.now(),request=fetch}) {
+export async function verify({event,triggerId,sha,reviewHead,token,now=Date.now(),request=fetch}) {
   const scheduled = event==='schedule';
   const mode = scheduled ? 'scheduled' : event==='workflow_dispatch' ? 'rehearsal' : 'invalid';
   const fail = status => ({mode,status,scheduledVerified:false,review:'unverified'});
@@ -62,6 +62,7 @@ export async function verify({event,sha,reviewHead,token,now=Date.now(),request=
     if (!candidates.length) return fail('missing');
     if (candidates.length!==1) return fail('duplicate');
     const [run] = candidates;
+    if (triggerId!==undefined && String(run.id)!==triggerId) return fail('trigger-mismatch');
     if (!positive(run.id) || run.repository?.id!==1335526820 || run.repository.full_name!==repository ||
         run.repository.private!==false || run.workflow_id!==454248379 || run.path!=='.github/workflows/operations.yml' ||
         run.event!==event || run.head_branch!=='main' || run.head_sha!==sha) return fail('identity-mismatch');
@@ -86,7 +87,10 @@ export async function verify({event,sha,reviewHead,token,now=Date.now(),request=
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
-  const result = await verify({event:process.env.GITHUB_EVENT_NAME,sha:process.env.GITHUB_SHA,
+  const follow = process.env.GITHUB_EVENT_NAME==='workflow_run';
+  const result = await verify({
+    event:follow ? process.env.SOURCE_EVENT : process.env.GITHUB_EVENT_NAME,
+    triggerId:follow ? (process.env.SOURCE_ID || '') : undefined,sha:process.env.GITHUB_SHA,
     reviewHead:process.env.CITEWIRE_REVIEW_HEAD, token:process.env.GH_TOKEN});
   console.log(JSON.stringify(result));
   if (result.status!=='verified') process.exitCode=1;

@@ -1,6 +1,11 @@
 name: Verify CiteWire daily run
 
 on:
+  # Read-only completion check. Never check out the triggering revision.
+  workflow_run:
+    workflows: ['CiteWire daily checks']
+    branches: [main]
+    types: [completed]
   schedule:
     - cron: '45 11 * * *'
       timezone: America/New_York
@@ -24,6 +29,8 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Verify operations receipt
         env:
+          SOURCE_EVENT: ${{ github.event.workflow_run.event }}
+          SOURCE_ID: ${{ github.event.workflow_run.id }}
           GH_TOKEN: ${{ github.token }}
           CITEWIRE_REVIEW_HEAD: ${{ vars.CITEWIRE_REVIEW_HEAD }}
         run: node .github/scripts/verify-schedule.mjs

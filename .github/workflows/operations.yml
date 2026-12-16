@@ -2,7 +2,7 @@ name: CiteWire daily checks
 
 on:
   schedule:
-    - cron: '15 9 * * *'
+    - cron: '23 9 * * *'
       timezone: America/New_York
   workflow_dispatch:
 

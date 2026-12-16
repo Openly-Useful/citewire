@@ -181,3 +181,15 @@ test('both modes require a current review pin and successful independent dashboa
     }
   }
 });
+
+test('automatic follow-up binds the triggering run and never promotes a rehearsal',async()=>{
+  const options={triggerId:'312',event:'workflow_dispatch'};
+  const runs=[run({event:'workflow_dispatch'})];
+  const {result}=await check({options,runs});
+  assert.equal(result.status,'verified');
+  assert.equal(result.scheduledVerified,false);
+  for(const triggerId of ['313','','0312','null']){
+    assert.notEqual((await check({runs,options:{...options,triggerId}})).result.status,'verified');
+  }
+  assert.equal((await check({options:{triggerId:'312'}})).result.scheduledVerified,true);
+});
