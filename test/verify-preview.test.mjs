@@ -84,3 +84,23 @@ test('provider throttling does not produce a fabricated reference or launch a se
   }
   assert.equal(count,1);
 });
+
+test('pending, partial and mislabeled responses never establish a DOI match',async()=>{
+  for(const [status,type] of [[202,'application/json'],[206,'application/json'],[200,'text/html'],[200,'text/plain']]){
+    const server=await host(async()=>new Response(JSON.stringify({message:evidence}),
+      {status,headers:{'content-type':type}}));
+    const result=await verify(server);
+    assert.equal(result.isError,true,'Unexpected lookup result for '+status+' '+type);
+    assert.doesNotMatch(JSON.stringify(result),/metadata_match|doi_found|not_found/);
+  }
+});
+
+test('Crossref work media types work while failed or ambiguous envelopes stay inconclusive',async()=>{
+  const server=await host(async()=>new Response(JSON.stringify({status:'ok','message-type':'work',message:evidence}),
+    {headers:{'content-type':'application/vnd.crossref-api-message+json; charset=utf-8'}}));
+  assert.equal((await verify(server)).structuredContent.status,'metadata_match');
+  for(const body of [{status:'failed',message:evidence},{'message-type':'work-list',message:evidence}]){
+    const result=await verify(await host(async()=>Response.json(body)));
+    assert.equal(result.isError,true);
+  }
+});
