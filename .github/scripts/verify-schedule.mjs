@@ -48,13 +48,25 @@ export async function verify({event,triggerId,sha,reviewHead,token,now=Date.now(
     // Check yesterday as well so a missed day remains visible when both timers resume.
     // Subtract a calendar date, not 24 hours of local time across a DST transition.
     const previousDay = new Date(Date.parse(today)-86400000).toISOString().slice(0,10);
-    // Never filter scheduled failures or stale revisions out of duplicate detection.
-    const query = new URLSearchParams(scheduled
-      ? {event,branch:'main',created:'>='+previousDay,per_page:'100'}
-      : {event,branch:'main',status:'success',head_sha:sha,per_page:'1'});
-    const {workflow_runs:runs,total_count:count} = await read('workflows/operations.yml/runs?'+query);
-    if (!Array.isArray(runs) || !Number.isSafeInteger(count) || count<0 ||
-        runs.length!==(scheduled ? count : Math.min(count,1))) return fail('incomplete-list');
+    let runs;
+    if (!scheduled && triggerId!==undefined) {
+      // A just-completed run can be absent from GitHub's filtered list.
+      // Bind the completion event directly to its immutable run ID.
+      const id = Number(triggerId);
+      if (!positive(id) || String(id)!==triggerId) return fail('invalid-trigger');
+      runs = [await read('runs/'+id)];
+    } else {
+      // Schedules still need the complete day to detect duplicates. Never
+      // filter failures away, including for a manually requested audit.
+      const query = new URLSearchParams(scheduled
+        ? {event,branch:'main',created:'>='+previousDay,per_page:'100'}
+        : {event,branch:'main',head_sha:sha,per_page:'1'});
+      const page = await read('workflows/operations.yml/runs?'+query);
+      runs = page.workflow_runs;
+      const count = page.total_count;
+      if (!Array.isArray(runs) || !Number.isSafeInteger(count) || count<0 ||
+          runs.length!==(scheduled ? count : Math.min(count,1))) return fail('incomplete-list');
+    }
     const candidates = [], previous = [];
     for (const run of runs) {
       const time = Date.parse(run.created_at);
