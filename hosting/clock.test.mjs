@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createHmac} from 'node:crypto';
+import {createHmac,generateKeyPairSync,verify} from 'node:crypto';
 import {runClock} from './clock.mjs';
 
 function setup(time='2026-12-17T14:30:02Z'){
@@ -37,7 +37,7 @@ function setup(time='2026-12-17T14:30:02Z'){
     const rows=runs.filter(r=>r.workflow_id===(workflow==='operations'?454248379:455878285));
     return Response.json({total_count:rows.length,workflow_runs:rows});
   };
-  const api={now,env,store,files,calls,posts,runs,go:(mode='daily')=>runClock({now,env,store,upstream,mode})};
+  const api={now,env,store,upstream,files,calls,posts,runs,go:(mode='daily')=>runClock({now,env,store,upstream,mode})};
   return api;
 }
 const row={workflow_id:454248379,head_branch:'main',id:42,run_attempt:1,
@@ -157,5 +157,83 @@ test('an accepted but invisible or stalled run gets audited without replaying op
     a.now.setUTCHours(16,45);
     await a.go();
     assert.deepEqual(a.posts.map(p=>p.workflow),['operations','verify-schedule']);
+  }
+});
+
+const pair=generateKeyPairSync('rsa',{modulusLength:2048});
+function installation(){
+  const a=setup();
+  a.env.CITEWIRE_DISPATCH_TOKEN='retired';
+  a.config={appId:'42',installationId:'123',privateKey:pair.privateKey.export({type:'pkcs1',format:'pem'})};
+  a.env.CITEWIRE_DISPATCH_APP=JSON.stringify(a.config);
+  a.response={token:'test-only',expires_at:'2026-12-17T15:30:02Z',permissions:{actions:'write',metadata:'read'},
+    repositories:[{id:1335526820,full_name:'Openly-Useful/citewire'}]};
+  a.mints=[];
+  a.access=[];
+  const upstream=async(url,opts)=>{
+    if(url==='https://api.github.com/app/installations/123/access_tokens'){
+      a.mints.push(opts);
+      return new Response(JSON.stringify(a.response),{status:a.status??201});
+    }
+    a.access.push(opts.headers.authorization);
+    return a.upstream(url,opts);
+  };
+  a.go=mode=>runClock({...a,mode,upstream});
+  return a;
+}
+
+test('eligible ticks sign short GitHub App JWTs and use fresh narrowly scoped installation tokens',async()=>{
+  const a=installation();
+  assert.equal(await a.go(),'sent-operations');
+  const [req]=a.mints;
+  assert.equal(req.method,'POST');
+  assert.equal(req.redirect,'error');
+  assert.ok(req.signal instanceof AbortSignal);
+  assert.deepEqual(JSON.parse(req.body),{repository_ids:[1335526820],permissions:{actions:'write'}});
+  const [header,payload,sig]=req.headers.authorization.slice(7).split('.');
+  assert.equal(JSON.parse(Buffer.from(header,'base64url')).alg,'RS256');
+  assert.ok(verify('RSA-SHA256',Buffer.from(header+'.'+payload),pair.publicKey,Buffer.from(sig,'base64url')));
+  const claims=JSON.parse(Buffer.from(payload,'base64url'));
+  assert.equal(claims.iss,'42');
+  assert.ok(claims.iat<+a.now/1000 && claims.exp>+a.now/1000 && claims.exp<=+a.now/1000+600);
+  assert.deepEqual(a.access,['Bearer test-only','Bearer test-only']);
+  a.now.setUTCMinutes(45);
+  assert.equal(await a.go(),'reserved');
+  assert.equal(a.mints.length,2);
+  assert.equal(a.posts.length,1);
+});
+
+test('app-check validates both workflow histories without writing or dispatching',async()=>{
+  const a=installation();
+  a.now.setUTCHours(12);
+  a.response.expires_at='2026-12-17T13:30:02Z';
+  assert.equal(await a.go(),'idle');
+  assert.equal(a.mints.length,0);
+  assert.equal(await a.go('app-check'),'app-ready');
+  assert.deepEqual(a.calls,['operations','verify-schedule']);
+  assert.equal(a.posts.length+a.files.size,0);
+  a.broken=true;
+  assert.equal(await a.go('app-check'),'uncertain');
+  a.env.VERCEL_ENV='preview';
+  assert.equal(await a.go('app-check'),'disabled');
+  assert.equal(a.mints.length,2);
+  assert.equal(await setup().go('app-check'),'disabled');
+});
+
+test('invalid app credentials and unexpected token grants never fall back to a personal token',async()=>{
+  for(const config of ['', 'null','{}',JSON.stringify({...installation().config,installationId:'../999'})]){
+    const a=installation();
+    a.env.CITEWIRE_DISPATCH_APP=config;
+    assert.equal(await a.go(),'uncertain');
+    assert.equal(a.access.length+a.mints.length,0);
+  }
+  for(const change of [{token:''},{expires_at:'2026-12-17T14:30:00Z'},{permissions:{actions:'read'}},
+    {permissions:{actions:'write',contents:'write'}},{repositories:[{id:123}]},{repositories:[]}, {denied:true}]){
+    const a=installation();
+    Object.assign(a.response,change);
+    if(change.denied)a.status=403;
+    assert.equal(await a.go(),'uncertain');
+    assert.equal(a.mints.length,1);
+    assert.equal(a.access.length+a.files.size,0);
   }
 });

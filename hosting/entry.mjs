@@ -86,6 +86,10 @@ export function createHosted({env,store,clock=()=>new Date(),upstream=globalThis
           await refreshDownloads(ledger,today,upstream);
           return finish(204);
         }
+        if(req.headers['x-citewire-clock']==='app-check'){
+          const result=await runClock({now:clock(),env,store,upstream,mode:'app-check'});
+          return finish(result==='app-ready'?200:503,{result});
+        }
         const rehearsal=req.headers['x-citewire-clock']==='rehearsal';
         if(rehearsal || (scheduler && req.headers['user-agent']==='vercel-cron/1.0')){
           const result=await runClock({now:clock(),env,store,upstream,mode:rehearsal?'rehearsal':'daily'});

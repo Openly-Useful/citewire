@@ -139,3 +139,21 @@ test('finish an opted-in search write before ending the serverless response',asy
   ]);
  }
 });
+
+test('App credential check requires cron auth and never falls through to dispatch or maintenance',async()=>{
+  const {createHosted}=await import('./entry.mjs');
+  const key='1'.repeat(64);
+  const env={VERCEL_ENV:'production',VERCEL_URL:'deployment.vercel.app',CRON_SECRET:key,
+    CITEWIRE_ID_KEY:'2'.repeat(64),CITEWIRE_REPORT_KEY:'3'.repeat(64),CITEWIRE_DISPATCH_TOKEN:'test'};
+  let calls=0;
+  const app=createHosted({env,clock:()=>new Date('2026-12-17T14:30:00Z'),
+    store:{async get(){calls++;throw Error()}},upstream:async()=>{calls++;throw Error()}});
+  for(const authorized of [false,true]){
+    const headers={host:env.VERCEL_URL,'user-agent':'vercel-cron/1.0','x-citewire-clock':'app-check'};
+    if(authorized)headers.authorization='Bearer '+key;
+    const res={setHeader(){},end(){}};
+    await app('/api/maintain',{method:'GET',url:'/api/maintain',headers},res);
+    assert.equal(res.statusCode,authorized?503:401);
+    assert.equal(calls,0);
+  }
+});
