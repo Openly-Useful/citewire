@@ -26,8 +26,21 @@ dispatch checks the completed run. An accepted but invisible or unfinished
 run gets an independent audit after 90 minutes, without a second review. GitHub also checks each completion by ID.
 
 The clock accepts the Vercel cron user agent only on the authenticated production
-deployment. Store a repository-scoped GitHub Actions write credential as
-`CITEWIRE_DISPATCH_TOKEN` in production only. Keep the matching signing key
+deployment. Install a private GitHub App on Openly-Useful/citewire alone.
+Grant Actions read/write and the required read-only metadata. Disable webhooks.
+Set the sensitive production variable `CITEWIRE_DISPATCH_APP` to a JSON object
+with decimal strings `appId` and `installationId`, and the RSA PEM string
+`privateKey` with JSON-escaped newlines. Keep the signing key out of logs,
+the repository, previews and the client. Each eligible tick mints a fresh
+installation token limited to this repository and Actions write access.
+The legacy production credential `CITEWIRE_DISPATCH_TOKEN` applies only when
+the App variable is absent. Invalid App settings block dispatch. For a
+read-only check, send an authenticated maintenance request with
+`x-citewire-clock: app-check`. Expect `app-ready` after token issuance and
+both workflow history reads. This check does not dispatch a workflow.
+Confirm an actual dispatch separately before retiring the legacy credential.
+
+Keep the matching clock signing key
 in the main-only `citewire-agent` environment as `CITEWIRE_CLOCK_KEY`.
 Derive the key as lower-case hexadecimal HMAC-SHA256 of `citewire-clock-v1`
 with the raw cron secret. Never copy the cron secret to GitHub. The clock signs

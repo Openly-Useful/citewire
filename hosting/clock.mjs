@@ -1,6 +1,7 @@
 // Reuse the existing maintenance ticks. No public request chooses a workflow,
 // revision, date, callback URL or GitHub input. The key never leaves this host.
 import {createHmac} from 'node:crypto';
+import {installationToken} from './github-app.mjs';
 
 const eastern=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',
   year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -26,16 +27,19 @@ async function claim(store,path,now){
 }
 
 export async function runClock({now,env,store,upstream,mode='daily'}){
-  if(env.VERCEL_ENV!=='production' || !env.CITEWIRE_DISPATCH_TOKEN)return 'disabled';
+  const app=env.CITEWIRE_DISPATCH_APP;
+  if(env.VERCEL_ENV!=='production' ||
+     (app===undefined && (mode==='app-check' || !env.CITEWIRE_DISPATCH_TOKEN)))return 'disabled';
   try{
     const [day,local]=eastern.format(now).split(' ');
     const [hour,min]=local.split(':').map(Number);
     const minute=hour*60+min;
-    if(!['daily','rehearsal'].includes(mode) || !/^\d{4}-\d\d-\d\d$/.test(day) ||
+    if(!['daily','rehearsal','app-check'].includes(mode) || !/^\d{4}-\d\d-\d\d$/.test(day) ||
        !Number.isInteger(minute) || !/^[0-9a-f]{64}$/.test(env.CRON_SECRET))throw Error();
     // First eligible tick at 09:30 ET. Hourly catch-up after 11:45.
     if(mode==='daily' && (minute<570 || minute>=1380 || (hour>=11 && min<45)))return 'idle';
-    const headers={authorization:'Bearer '+env.CITEWIRE_DISPATCH_TOKEN,
+    const token=app===undefined ? env.CITEWIRE_DISPATCH_TOKEN : await installationToken(app,now,upstream);
+    const headers={authorization:'Bearer '+token,
       accept:'application/vnd.github+json','user-agent':'citewire-operations'};
     const read=async name=>{
       const query=new URLSearchParams({branch:'main',per_page:'100',created:'>='+day});
@@ -74,6 +78,10 @@ export async function runClock({now,env,store,upstream,mode='daily'}){
       return 'sent-'+name;
     };
     const prior=await read('operations');
+    if(mode==='app-check'){
+      await read('verify-schedule');
+      return 'app-ready';
+    }
     if(!prior){
       const result=await send('operations');
       if(result!=='missing-after-acceptance')return result;
