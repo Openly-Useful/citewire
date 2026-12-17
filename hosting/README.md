@@ -22,7 +22,8 @@ The existing production maintenance cron drives the daily GitHub workflows.
 The first eligible tick is 09:30 in America/New_York. Each quarter hour
 through 10:45 and then the last quarter hour of each hour through 22:45
 can recover a missed start for that Eastern day. From 11:45 onward a separate
-dispatch checks the completed run. GitHub also checks each completion by ID.
+dispatch checks the completed run. An accepted but invisible or unfinished
+run gets an independent audit after 90 minutes, without a second review. GitHub also checks each completion by ID.
 
 The clock accepts the Vercel cron user agent only on the authenticated production
 deployment. Store a repository-scoped GitHub Actions write credential as

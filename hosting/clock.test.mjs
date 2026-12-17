@@ -148,3 +148,14 @@ test('wire format from a recovered Vercel tick passes the real execution gate ex
   }
   assert.equal(a.posts.length,2);
 });
+
+test('an accepted but invisible or stalled run gets audited without replaying operations',async()=>{
+  for(const stalled of [true,false]){
+    const a=setup();
+    await a.go();
+    if(stalled)a.runs.push({...row,status:'queued'});
+    a.now.setUTCHours(16,45);
+    await a.go();
+    assert.deepEqual(a.posts.map(p=>p.workflow),['operations','verify-schedule']);
+  }
+});

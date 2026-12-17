@@ -15,13 +15,14 @@ async function claim(store,path,now){
     if(old.statusCode!==200 || !old.blob?.etag || old.blob.size>256)throw Error();
     const record=await new Response(old.stream).json();
     if(!Number.isSafeInteger(record.at) || !['accepted','pending'].includes(record.state))throw Error();
-    if(record.state==='accepted' || +now-record.at<14*60000)return null;
+    if(record.state==='accepted')return {accepted:record.at};
+    if(+now-record.at<14*60000)return null;
   }
   // Atomic create or compare-and-swap. Never dispatch following an uncertain write.
   const result=await store.put(path,JSON.stringify({state:'pending',at:+now}),
     {...options,...(old ? {ifMatch:old.blob.etag} : {allowOverwrite:false})});
   if(!result?.etag)throw Error();
-  return result.etag;
+  return {etag:result.etag};
 }
 
 export async function runClock({now,env,store,upstream,mode='daily'}){
@@ -56,8 +57,12 @@ export async function runClock({now,env,store,upstream,mode='daily'}){
     };
     const send=async name=>{
       const path='clock/v1/'+day+'/'+mode+'-'+name+'.json';
-      const etag=await claim(store,path,now);
-      if(!etag)return 'reserved';
+      const {etag,accepted}=await claim(store,path,now)??{};
+      if(!etag){
+        if(name==='operations' && mode==='daily' && minute>=705 && +now-accepted>=90*60000)
+          return 'missing-after-acceptance';
+        return 'reserved';
+      }
       const inputs={mode,day};
       if(name==='operations')inputs.proof=hmac(hmac(env.CRON_SECRET,'citewire-clock-v1'),mode+'|'+day);
       const res=await upstream(base+name+'.yml/dispatches',{method:'POST',
@@ -69,9 +74,15 @@ export async function runClock({now,env,store,upstream,mode='daily'}){
       return 'sent-'+name;
     };
     const prior=await read('operations');
-    if(!prior)return await send('operations');
-    if(mode==='daily' && minute<705)return 'observed';
-    if(prior.status!=='completed')return 'running';
+    if(!prior){
+      const result=await send('operations');
+      if(result!=='missing-after-acceptance')return result;
+    }else{
+      if(mode==='daily' && minute<705)return 'observed';
+      if(prior.status!=='completed' && +now-Date.parse(prior.created_at)<90*60000)return 'running';
+    }
+    // Missing or stalled receipts must surface in the independent audit.
+    // A missing receipt alone never authorizes a second model request.
     if(await read('verify-schedule'))return 'verified-dispatch-seen';
     return await send('verify-schedule');
   }catch{return 'uncertain';}
