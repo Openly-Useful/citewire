@@ -3,6 +3,7 @@ import {timingSafeEqual,randomBytes,createHmac} from 'node:crypto';
 import {openHostedLedger} from './ledger.mjs';
 import {serve} from '../apps/insights/server.js';
 import {distribution} from '../apps/insights/dashboard/reach.js';
+import {runClock} from './clock.mjs';
 import {refreshDownloads} from './feeds.mjs';
 import {dayOf,shift} from '../apps/insights/ledger.js';
 import {buildReport} from '../apps/insights/dashboard/report.js';
@@ -84,6 +85,14 @@ export function createHosted({env,store,clock=()=>new Date(),upstream=globalThis
           const today=dayOf(clock());
           await refreshDownloads(ledger,today,upstream);
           return finish(204);
+        }
+        const rehearsal=req.headers['x-citewire-clock']==='rehearsal';
+        if(rehearsal || (scheduler && req.headers['user-agent']==='vercel-cron/1.0')){
+          const result=await runClock({now:clock(),env,store,upstream,mode:rehearsal?'rehearsal':'daily'});
+          // Only fixed state names enter logs. A dispatch problem must not
+          // prevent the existing aggregate maintenance work.
+          if(env.VERCEL==='1' && result!=='idle')console.info('citewire-clock',result);
+          if(rehearsal)return finish(['disabled','uncertain'].includes(result)?503:200,{result});
         }
         await ledger.observe(clock());
         await ledger.purge();

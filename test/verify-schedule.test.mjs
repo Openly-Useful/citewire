@@ -55,7 +55,7 @@ test('scheduled verification binds the first attempt and every required job to t
   assert.equal(result.review,'stored');
   assert.equal(result.runId,312);
   const query=new URL(requests[0].url).searchParams;
-  assert.equal(query.get('event'),'schedule');
+  assert.equal(query.has('event'),false);
   assert.equal(query.get('branch'),'main');
   assert.equal(query.has('status'),false);
   assert.equal(query.has('head_sha'),false);
@@ -247,5 +247,74 @@ test('automatic manual receipt reads the exact ID even when listing has not caug
     const bad=await check({options:{...options,triggerId}});
     assert.equal(bad.requests.length,0);
     assert.notEqual(bad.result.status,'verified');
+  }
+});
+
+const daily={event:'workflow_dispatch',mode:'daily',day:'2026-12-15'};
+const clockRun=(mode='daily',patch={})=>run({
+  event:'workflow_dispatch',display_title:'CiteWire '+mode+' '+daily.day,...patch
+});
+
+test('explicit daily audit distinguishes signed operations from manual and rehearsal runs',async()=>{
+  const {result,requests}=await check({options:daily,runs:[
+    clockRun(),clockRun('rehearsal',{id:98}),
+    run({id:99,event:'workflow_dispatch',display_title:'CiteWire manual'}),
+    run({id:101,head_sha:other,created_at:'2026-12-14T14:30:00Z'})
+  ]});
+  assert.equal(result.scheduledVerified,true);
+  assert.equal(result.mode,'scheduled');
+  assert.equal(result.previousRun,'completed');
+  assert.equal(result.runId,312);
+  const query=new URL(requests[0].url).searchParams;
+  for(const param of ['event','head_sha','status']) assert.equal(query.has(param),false);
+  assert.equal(query.get('created'),'>=2026-12-14');
+  for (const patch of [{mode:'invalid'},{day:''},{day:'2026-12-14'},{mode:undefined}]) {
+    const bad=await check({options:{...daily,...patch},runs:[clockRun()]});
+    assert.notEqual(bad.result.status,'verified');
+    assert.equal(bad.requests.length,0);
+  }
+});
+
+test('stale, failed, duplicate, unsigned and incomplete clock receipts never certify daily checks',async()=>{
+  for(const runs of [
+    [],[clockRun('rehearsal')],[clockRun('daily',{display_title:'CiteWire manual'})],
+    [clockRun('daily',{created_at:'2026-12-14T14:00:00Z'})],
+    [clockRun('daily',{display_title:'CiteWire daily 2026-12-14'})],
+    [clockRun('daily',{conclusion:'failure'})],
+    [clockRun(),clockRun('daily',{id:320,head_sha:other,status:'queued'})],
+    [clockRun(),run({id:321})],[clockRun('daily',{run_attempt:2})]
+  ]) {
+    assert.notEqual((await check({runs,options:daily})).result.status,'verified');
+  }
+  const tasks=jobs();
+  tasks[1].steps[0].conclusion='skipped';
+  assert.equal((await check({tasks,options:daily,runs:[clockRun()]})).result.status,'review-unverified');
+  assert.equal((await check({counts:{runs:101},options:daily,runs:[clockRun()]})).result.status,'incomplete-list');
+});
+
+test('automatic clock receipt binds the exact run and rejects another same-day dispatch',async()=>{
+  const options={event:'workflow_dispatch',triggerId:'312'};
+  const {result,requests}=await check({options,runs:[clockRun()]});
+  assert.equal(requests[0].url,api+'runs/312');
+  assert.equal(result.scheduledVerified,true);
+  assert.equal(result.runId,312);
+  assert.equal((await check({options,runs:[clockRun(),clockRun('daily',{id:91})]})).result.status,'duplicate');
+  for(const patch of [{display_title:'CiteWire daily 2026-12-14'},{id:313},{head_sha:other}]) {
+    assert.notEqual((await check({options,runs:[clockRun('daily',patch)]})).result.status,'verified');
+  }
+});
+
+test('clock rehearsal requires the protected hold and never attests a daily review',async()=>{
+  for(const options of [{...daily,mode:'rehearsal'},{event:'workflow_dispatch',triggerId:'312'}]) {
+    const runs=[clockRun('rehearsal')];
+    assert.notEqual((await check({options,runs})).result.status,'verified');
+    const tasks=jobs();
+    tasks[1].steps[1].conclusion='skipped';
+    tasks[1].steps[2].conclusion='success';
+    const {result}=await check({options,runs,tasks});
+    assert.equal(result.mode,'rehearsal');
+    assert.equal(result.scheduledVerified,false);
+    assert.equal(result.status,'verified');
+    assert.equal(result.review,'held');
   }
 });

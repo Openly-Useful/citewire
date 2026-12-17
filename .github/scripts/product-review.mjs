@@ -1,5 +1,6 @@
 // Private drafts from public metadata only. Never run issue text, model output or package code.
-import {appendFileSync} from 'node:fs';
+import {createHmac,timingSafeEqual} from 'node:crypto';
+import {appendFileSync,readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {observe} from './operations.mjs';
 
@@ -47,6 +48,34 @@ export function windowState(run,grant,now) {
   return grant.until-now<=2*day || daysLeft<=2 ? 'ending':'ready';
 }
 
+// A title can reserve a date, but never authorizes a model request. Only
+// first-attempt dispatches with a valid signature can enter the schedule path.
+function daily(row) {
+  return row.event==='schedule' || (row.event==='workflow_dispatch' &&
+    row.display_title==='CiteWire daily '+eastern(Date.parse(row.created_at)));
+}
+
+export function checkClock({inputs,key,run,now,reviewHead,runs}) {
+  if (run.event!=='workflow_dispatch' || run.attempt!==1 || run.sha!==reviewHead ||
+      !/^[a-f0-9]{40}$/.test(run.sha) || !count(run.id) || !run.id || !count(run.number) || !run.number) throw Error();
+  const {mode='',day='',proof=''}=inputs;
+  if (mode==='' && day==='' && proof==='') return run;
+  if (!['daily','rehearsal'].includes(mode) || day!==eastern(now) ||
+      typeof key!=='string' || !/^[a-f0-9]{64}$/.test(key) ||
+      typeof proof!=='string' || !/^[a-f0-9]{64}$/.test(proof)) throw Error();
+  const expected=createHmac('sha256',key).update(mode+'|'+day).digest();
+  if (!timingSafeEqual(expected,Buffer.from(proof,'hex'))) throw Error();
+  const title='CiteWire '+mode+' '+day;
+  const matches=runs.filter(row=>eastern(Date.parse(row.created_at))===day &&
+    (row.display_title===title || (mode==='daily' && row.event==='schedule')));
+  const [current]=matches;
+  if (matches.length!==1 || current.event!=='workflow_dispatch' ||
+      current.id!==run.id || current.workflow_id!==454248379 || current.head_branch!=='main' ||
+      current.head_sha!==run.sha || current.run_attempt!==1 || current.run_number!==run.number ||
+      Date.parse(current.created_at)>now) throw Error();
+  return {...run,event:mode==='daily'?'schedule':'rehearsal'};
+}
+
 export async function history(runs,run,now,read) {
   const completed = new Set();
   for (const past of runs) {
@@ -55,7 +84,7 @@ export async function history(runs,run,now,read) {
     if (!Number.isFinite(time) || !count(past.id)) throw Error();
     // Even a failed, queued or incomplete schedule reserves its day. A
     // manual dashboard rehearsal without a model write does not.
-    if (past.event==='schedule' && eastern(time)===eastern(now)) throw Error();
+    if (daily(past) && eastern(time)===eastern(now)) throw Error();
     if (time<now-36*day || past.status==='queued' || past.status==='pending') continue;
     const result = await read('/actions/runs/'+past.id+'/attempts/1/jobs');
     if (result.total_count!==result.jobs.length) throw Error();
@@ -63,7 +92,7 @@ export async function history(runs,run,now,read) {
       ?.find(s=>s.name==='Store and verify review');
     if (!write || write.conclusion==='skipped') continue;
     if (eastern(time)===eastern(now)) throw Error();
-    if (write.conclusion==='success' && past.event==='schedule') {
+    if (write.conclusion==='success' && daily(past)) {
       for (const p of periods(time)) completed.add(p);
     }
   }
@@ -180,21 +209,35 @@ function currentRun(env) {
     attempt:Number(env.GITHUB_RUN_ATTEMPT),event:env.GITHUB_EVENT_NAME};
 }
 
+async function clockRun(env,now,runs) {
+  // Read the untrusted payload directly, never interpolate the proof in a
+  // workflow step, job name, shell command, environment dump or log.
+  const {inputs}=JSON.parse(readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
+  if (!runs && inputs?.mode) {
+    const read=githubRead(env);
+    if ((await read('/commits/main')).sha!==env.GITHUB_SHA) throw Error();
+    const data=await read('/actions/workflows/operations.yml/runs?branch=main&per_page=100&created=%3E='+eastern(now));
+    runs=data.workflow_runs;
+    if (!Array.isArray(runs) || data.total_count!==runs.length) throw Error();
+  }
+  return checkClock({inputs,key:env.CITEWIRE_CLOCK_KEY,run:currentRun(env),now,
+    reviewHead:env.CITEWIRE_REVIEW_HEAD,runs});
+}
+
 function reviewWindow(env) {
   try { return JSON.parse(env.REVIEW_WINDOW); } catch { return null; }
 }
 
 async function main(env) {
   const now = Date.now();
-  const run = currentRun(env);
   const grant = reviewWindow(env);
-  if (windowState(run,grant,now)==='hold' || !count(run.id)) return 'blocked';
   const read = githubRead(env);
   const runs = await read('/actions/workflows/operations.yml/runs?branch=main&per_page=100&created=%3E='+date(now-37*day));
-  if (runs.total_count!==runs.workflow_runs.length) throw Error();
+  if (!Array.isArray(runs.workflow_runs) || runs.total_count!==runs.workflow_runs.length) throw Error();
+  const run=await clockRun(env,now,runs.workflow_runs);
+  if (windowState(run,grant,now)==='hold') return 'blocked';
   const current = runs.workflow_runs.find(r=>r.id===run.id);
-  if (!reportDue(run,runs.workflow_runs.filter(r=>r.event==='schedule'),now) ||
-      Date.parse(current.created_at)<grant.from || Date.parse(current.created_at)>now) throw Error();
+  if (Date.parse(current.created_at)<grant.from) throw Error();
   const completed = await history(runs.workflow_runs,run,now,read);
   const facts = await observe(env.GH_TOKEN);
   const rows = await recentRows(read,now);
@@ -204,21 +247,16 @@ async function main(env) {
 
 async function execute(mode,env) {
   if (mode==='window') {
-    const state = windowState(currentRun(env),reviewWindow(env),Date.now());
+    const now=Date.now();
+    const state = windowState(await clockRun(env,now),reviewWindow(env),now);
     appendFileSync(env.GITHUB_OUTPUT,'state='+state+'\n');
     if (state==='ending') console.log('::warning::Review authorization nearing its limit. Recheck before renewal.');
     return;
   }
   if (mode==='dashboard-slot') {
-    const run = currentRun(env);
-    const now = Date.now();
-    let runs = [];
-    if (run.event==='schedule') {
-      const data = await githubRead(env)('/actions/workflows/operations.yml/runs?event=schedule&branch=main&per_page=100&created=%3E='+eastern(now));
-      runs = data.workflow_runs;
-      if (data.total_count!==runs.length) throw Error();
-    }
-    if (!reportDue(run,runs,now,env.REPORT_REHEARSAL)) throw Error();
+    const now=Date.now();
+    const run=await clockRun(env,now);
+    if (run.event==='workflow_dispatch' && !reportDue(run,[],now,env.REPORT_REHEARSAL)) throw Error();
     return;
   }
   if (mode==='activity') {

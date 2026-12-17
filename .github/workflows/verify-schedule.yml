@@ -1,4 +1,6 @@
 name: Verify CiteWire daily run
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && format('CiteWire verify {0} {1}', inputs.mode, inputs.day) || 'Verify CiteWire completion' }}
 
 on:
   # Read-only completion check. Never check out the triggering revision.
@@ -6,11 +8,17 @@ on:
     workflows: ['CiteWire daily checks']
     branches: [main]
     types: [completed]
-  schedule:
-    - cron: '45 11 * * *'
-      timezone: America/New_York
-  # Manual dispatch checks manual evidence only.
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Which operations receipt to check
+        required: true
+        type: choice
+        options: [daily, rehearsal]
+      day:
+        description: Eastern date (YYYY-MM-DD)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -29,6 +37,8 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Verify operations receipt
         env:
+          VERIFY_MODE: ${{ inputs.mode }}
+          VERIFY_DAY: ${{ inputs.day }}
           SOURCE_EVENT: ${{ github.event.workflow_run.event }}
           SOURCE_ID: ${{ github.event.workflow_run.id }}
           GH_TOKEN: ${{ github.token }}

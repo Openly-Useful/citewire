@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {periods, allowed, activity, draft, history} from '../.github/scripts/product-review.mjs';
+import {createHmac} from 'node:crypto';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {spawnSync} from 'node:child_process';
+import {periods, allowed, activity, draft, history, checkClock} from '../.github/scripts/product-review.mjs';
 
 const now = Date.parse('2026-12-16T14:15Z');
 const sha = 'a'.repeat(40);
@@ -109,4 +115,79 @@ test('manual dispatch, reruns and midnight rollover cannot send a request even v
   const midnight=Date.parse('2026-12-17T05:00Z');
   assert.equal(await draft({...args,now:midnight-1000,clock:()=>midnight}),'blocked');
   assert.equal(calls,0);
+});
+
+
+const clockKey='b'.repeat(64);
+function signed(mode='daily',day='2026-12-16'){
+  return {mode,day,proof:createHmac('sha256',clockKey).update(mode+'|'+day).digest('hex')};
+}
+const dispatch={...run,event:'workflow_dispatch'};
+const live={...prior,id:111,run_number:3,event:'workflow_dispatch',head_sha:sha,
+  workflow_id:454248379,display_title:'CiteWire daily 2026-12-16',created_at:'2026-12-16T14:23Z',status:'in_progress'};
+const tick=Date.parse('2026-12-16T14:24Z');
+function check(patch={}){
+  return checkClock({inputs:signed(),key:clockKey,run:dispatch,now:tick,
+    reviewHead:sha,runs:[live],...patch});
+}
+test('only authenticated daily requests unlock the existing model grant',()=>{
+  assert.equal(allowed(check(),grant,tick),true);
+  const rehearsal=check({inputs:signed('rehearsal'),runs:[live,{...live,id:113,display_title:'CiteWire manual'},
+    {...live,display_title:'CiteWire rehearsal 2026-12-16',id:112}],run:{...dispatch,id:112}});
+  assert.equal(allowed(rehearsal,grant,tick),false);
+  assert.equal(allowed(check({inputs:{mode:'',proof:'',day:''}}),grant,tick),false);
+});
+test('unsigned, stale, replayed, truncated or wrong-head clock requests fail closed',()=>{
+  for(const patch of [{key:''},{key:'c'.repeat(64)},{inputs:{...signed(),proof:'zz'}},
+    {inputs:{...signed('rehearsal'),mode:'daily'}},{inputs:signed('daily','2026-12-15')},
+    {inputs:signed('daily','2026-12-17')},{inputs:{...signed(),mode:''}},
+    {inputs:signed('bogus')},{run:{...dispatch,attempt:2}},{reviewHead:'b'.repeat(40)},
+    {runs:[]},{runs:[{...live,head_sha:'b'.repeat(40)}]},
+    {runs:[{...live,display_title:'CiteWire manual'}]},{runs:[{...live,run_attempt:2}]},
+    {runs:[{...live,created_at:'2026-12-16T04:59Z'}]},
+    {runs:[{...live,created_at:'2026-12-16T15:00Z'}]},
+    ...['queued','pending','completed'].flatMap(status=>['schedule','workflow_dispatch'].map(event=>({
+      runs:[live,{...live,event,id:109,status,conclusion:'failure'}]})))])
+    assert.throws(()=>check(patch));
+});
+test('prior successful Vercel daily drafts close periods, including across Eastern midnight',async()=>{
+  const past={...prior,event:'workflow_dispatch',created_at:'2026-12-16T01:15Z',display_title:'CiteWire daily 2026-12-15'};
+  assert.deepEqual(await history([past],run,now,async()=>jobs),['daily/2026-12-15','weekly/2026-12-14']);
+  await assert.rejects(history([{...live,id:109,status:'queued'}],run,tick,async()=>jobs));
+});
+
+test('protected CLI steps read signed payloads privately and deny partial history or stale main',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'citewire-clock-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const event=join(dir,'event.json'),out=join(dir,'outputs'),stub=join(dir,'transport.cjs');
+  const script=fileURLToPath(new URL('../.github/scripts/product-review.mjs',import.meta.url));
+  const inputs=signed();
+  writeFileSync(event,JSON.stringify({inputs}));
+  writeFileSync(stub,`
+    Date.now=()=>${tick};
+    global.fetch=async url=>{
+      const path=new URL(url).pathname;
+      if(path.endsWith('/commits/main'))return Response.json({sha:process.env.MAIN});
+      if(path.endsWith('/workflows/operations.yml/runs'))
+        return Response.json({total_count:Number(process.env.COUNT),workflow_runs:[${JSON.stringify(live)}]});
+      throw Error('Unexpected URL');
+    };
+  `);
+  function invoke(mode,overrides={}){
+    writeFileSync(out,'');
+    const result=spawnSync(process.execPath,['--require',stub,script,mode],{encoding:'utf8',env:{
+      GITHUB_EVENT_PATH:event,GITHUB_OUTPUT:out,GITHUB_EVENT_NAME:'workflow_dispatch',
+      GITHUB_SHA:sha,GITHUB_RUN_ID:'111',GITHUB_RUN_ATTEMPT:'1',GITHUB_RUN_NUMBER:'3',
+      CITEWIRE_REVIEW_HEAD:sha,CITEWIRE_CLOCK_KEY:clockKey,REVIEW_WINDOW:JSON.stringify(grant),
+      MAIN:sha,COUNT:'1',...overrides
+    }});
+    assert(![clockKey,inputs.proof].some(secret=>(result.stdout+result.stderr).includes(secret)));
+    return [result.status,readFileSync(out,'utf8').trim()];
+  }
+  assert.deepEqual(invoke('window'),[0,'state=ready']);
+  assert.deepEqual(invoke('dashboard-slot'),[0,'']);
+  for(const mode of ['window','dashboard-slot']){
+    assert.deepEqual(invoke(mode,{COUNT:'2'}),[1,'']);
+    assert.deepEqual(invoke(mode,{MAIN:'b'.repeat(40)}),[1,'']);
+  }
 });

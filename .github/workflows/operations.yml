@@ -1,10 +1,19 @@
 name: CiteWire daily checks
 
+run-name: ${{ inputs.mode && format('CiteWire {0} {1}', inputs.mode, inputs.day) || 'CiteWire manual' }}
+
 on:
-  schedule:
-    - cron: '23 9 * * *'
-      timezone: America/New_York
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Vercel daily or rehearsal. Leave blank for manual checks.
+        type: string
+      day:
+        description: Eastern date supplied by Vercel
+        type: string
+      proof:
+        description: Signed dispatch proof supplied by Vercel
+        type: string
 
 permissions:
   contents: read
@@ -39,7 +48,7 @@ jobs:
         run: node .github/scripts/product-review.mjs activity
       - name: Run independent regression fixtures without credentials
         if: always() && !cancelled()
-        run: node --test test/report-check.test.mjs test/continuity.test.mjs test/verify-schedule.test.mjs test/product-review.test.mjs test/operations.test.mjs test/insights.test.mjs test/provider-reliability.test.mjs hosting/transport.test.mjs
+        run: node --test test/report-check.test.mjs test/continuity.test.mjs test/verify-schedule.test.mjs test/product-review.test.mjs test/operations.test.mjs test/insights.test.mjs test/provider-reliability.test.mjs hosting/transport.test.mjs hosting/clock.test.mjs
 
   product-review:
     needs: public-checks
@@ -56,6 +65,9 @@ jobs:
       - name: Check review window
         id: window
         env:
+          CITEWIRE_CLOCK_KEY: ${{ secrets.CITEWIRE_CLOCK_KEY }}
+          CITEWIRE_REVIEW_HEAD: ${{ vars.CITEWIRE_REVIEW_HEAD }}
+          GH_TOKEN: ${{ github.token }}
           REVIEW_WINDOW: ${{ secrets.REVIEW_WINDOW }}
         run: node .github/scripts/product-review.mjs window
       - name: Record review hold
@@ -64,13 +76,15 @@ jobs:
       - name: Store and verify review
         if: steps.window.outputs.state == 'ready' || steps.window.outputs.state == 'ending'
         env:
+          CITEWIRE_CLOCK_KEY: ${{ secrets.CITEWIRE_CLOCK_KEY }}
+          CITEWIRE_REVIEW_HEAD: ${{ vars.CITEWIRE_REVIEW_HEAD }}
           GH_TOKEN: ${{ github.token }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           REVIEW_WINDOW: ${{ secrets.REVIEW_WINDOW }}
         run: node .github/scripts/product-review.mjs draft
 
   dashboard-check:
-    if: (github.event_name == 'schedule' || vars.CITEWIRE_REPORT_REHEARSAL == github.run_number) && github.repository == 'Openly-Useful/citewire' && github.repository_id == '1335526820' && github.event.repository.private == false && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.CITEWIRE_REVIEW_HEAD == github.sha
+    if: (inputs.mode != '' || vars.CITEWIRE_REPORT_REHEARSAL == github.run_number) && github.repository == 'Openly-Useful/citewire' && github.repository_id == '1335526820' && github.event.repository.private == false && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.CITEWIRE_REVIEW_HEAD == github.sha
     permissions:
       contents: read
       actions: read
@@ -85,6 +99,8 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Check report slot
         env:
+          CITEWIRE_CLOCK_KEY: ${{ secrets.CITEWIRE_CLOCK_KEY }}
+          CITEWIRE_REVIEW_HEAD: ${{ vars.CITEWIRE_REVIEW_HEAD }}
           GH_TOKEN: ${{ github.token }}
           REPORT_REHEARSAL: ${{ vars.CITEWIRE_REPORT_REHEARSAL }}
         run: node .github/scripts/product-review.mjs dashboard-slot
