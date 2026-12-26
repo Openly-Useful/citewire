@@ -6,6 +6,11 @@ artifacts from proposed or unperformed submissions.
 
 The 0.4.0 release records were verified on 2026-12-16. The Glama and Awesome MCP Servers entries were checked on 2026-12-14. Other channels retain their own verification dates.
 
+## Sponsorship disclosure
+
+<a href="https://heyalgo.ai/" rel="sponsored nofollow">HeyAlgo</a> approved
+CiteWire for $500 in marketing credits in exchange for this sponsored link.
+
 ## Status rules
 
 - `VERIFIED` means the public artifact or record was checked at the URL shown.
