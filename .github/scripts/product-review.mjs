@@ -89,7 +89,9 @@ export async function history(runs,run,now,read) {
     if (time<now-36*day || past.status==='queued' || past.status==='pending') continue;
     const result = await read('/actions/runs/'+past.id+'/attempts/1/jobs');
     if (result.total_count!==result.jobs.length) throw Error();
-    const write = result.jobs.find(j=>j.name==='product-review')?.steps
+    const jobs=result.jobs.filter(j=>['product-review','bound / product-review'].includes(j.name));
+    if (jobs.length>1) throw Error();
+    const write = jobs[0]?.steps
       ?.find(s=>s.name==='Store and verify review');
     if (!write || write.conclusion==='skipped') continue;
     if (eastern(time)===eastern(now)) throw Error();
@@ -228,8 +230,15 @@ async function clockRun(env,now,runs) {
     reviewHead:env.CITEWIRE_REVIEW_HEAD,runs});
 }
 
-function reviewWindow(env) {
-  try { return JSON.parse(env.REVIEW_WINDOW); } catch { return null; }
+export function reviewWindow(env) {
+  try {
+    const grant=JSON.parse(env.REVIEW_WINDOW);
+    // This process receives the immutable funding anchor and the output
+    // of the release check. Never update dates or persist a new grant.
+    if (!/^[a-f0-9]{40}$/.test(env.APPROVED_WINDOW_HEAD) ||
+        grant?.sha!==env.APPROVED_WINDOW_HEAD || env.CITEWIRE_REVIEW_HEAD!==env.GITHUB_SHA) return null;
+    return {...grant,sha:env.CITEWIRE_REVIEW_HEAD};
+  } catch { return null; }
 }
 
 async function main(env) {

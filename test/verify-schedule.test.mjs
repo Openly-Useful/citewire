@@ -22,12 +22,12 @@ function jobs() {
       step('Check public activity'),
       step('Run independent regression fixtures without credentials')
     ]},
-    {...job,name:'product-review',steps:[
+    {...job,name:'bound / product-review',steps:[
       step('Check review window'),
       step('Store and verify review'),
-      step('Record review hold','skipped')
+      step('Record review hold','skipped'),step('Verify release binding')
     ]},
-    {...job,name:'dashboard-check',steps:[step('Check report slot'),step('Validate protected dashboard')]}
+    {...job,name:'bound / dashboard-check',steps:[step('Check report slot'),step('Validate protected dashboard'),step('Verify release binding')]}
   ];
 }
 async function check({runs=[run()],tasks=jobs(),options={},counts={}}={}) {

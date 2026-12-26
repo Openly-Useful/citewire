@@ -178,7 +178,7 @@ test('protected CLI steps read signed payloads privately and deny partial histor
     const result=spawnSync(process.execPath,['--require',stub,script,mode],{encoding:'utf8',env:{
       GITHUB_EVENT_PATH:event,GITHUB_OUTPUT:out,GITHUB_EVENT_NAME:'workflow_dispatch',
       GITHUB_SHA:sha,GITHUB_RUN_ID:'111',GITHUB_RUN_ATTEMPT:'1',GITHUB_RUN_NUMBER:'3',
-      CITEWIRE_REVIEW_HEAD:sha,CITEWIRE_CLOCK_KEY:clockKey,REVIEW_WINDOW:JSON.stringify(grant),
+      CITEWIRE_REVIEW_HEAD:sha,APPROVED_WINDOW_HEAD:sha,CITEWIRE_CLOCK_KEY:clockKey,REVIEW_WINDOW:JSON.stringify(grant),
       MAIN:sha,COUNT:'1',...overrides
     }});
     assert(![clockKey,inputs.proof].some(secret=>(result.stdout+result.stderr).includes(secret)));
