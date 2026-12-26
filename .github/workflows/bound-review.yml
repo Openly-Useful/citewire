@@ -1,0 +1,106 @@
+name: Bound review
+
+on:
+  workflow_call:
+    secrets:
+      CITEWIRE_CLOCK_KEY:
+        required: true
+      REVIEW_WINDOW:
+        required: true
+      CITEWIRE_REPORT_PASSWORD:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  product-review:
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      pull-requests: read
+      id-token: write
+    if: github.repository == 'Openly-Useful/citewire' && github.repository_id == '1335526820' && github.event.repository.private == false && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    environment: citewire-agent
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: bc98828b9c732fedd3b267e41f23cbed9073d04b
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+      - name: Verify release binding
+        id: binding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CITEWIRE_BINDING_BASE: ${{ vars.CITEWIRE_BINDING_BASE }}
+        run: node .github/scripts/release-binding.mjs
+      - name: Check review window
+        id: window
+        env:
+          CITEWIRE_CLOCK_KEY: ${{ secrets.CITEWIRE_CLOCK_KEY }}
+          CITEWIRE_REVIEW_HEAD: ${{ steps.binding.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+          APPROVED_WINDOW_HEAD: ${{ vars.CITEWIRE_REVIEW_HEAD }}
+          REVIEW_WINDOW: ${{ secrets.REVIEW_WINDOW }}
+        run: node .github/scripts/product-review.mjs window
+      - name: Record review hold
+        if: steps.window.outputs.state == 'hold'
+        run: echo "::notice::Public checks completed without an AI request."
+      - name: Verify short-lived review identity
+        if: steps.window.outputs.state == 'hold' && github.event.inputs.mode == '' && github.actor == 'gioabreu' && vars.CITEWIRE_REPORT_REHEARSAL == github.run_number
+        env:
+          CITEWIRE_REVIEW_HEAD: ${{ steps.binding.outputs.sha }}
+          REPORT_REHEARSAL: ${{ vars.CITEWIRE_REPORT_REHEARSAL }}
+          GH_TOKEN: ${{ github.token }}
+          OPENAI_IDENTITY_PROVIDER_ID: ${{ vars.OPENAI_IDENTITY_PROVIDER_ID }}
+          OPENAI_SERVICE_ACCOUNT_ID: ${{ vars.OPENAI_SERVICE_ACCOUNT_ID }}
+        run: node .github/scripts/product-review.mjs identity
+      - name: Store and verify review
+        if: steps.window.outputs.state == 'ready' || steps.window.outputs.state == 'ending'
+        env:
+          CITEWIRE_CLOCK_KEY: ${{ secrets.CITEWIRE_CLOCK_KEY }}
+          CITEWIRE_REVIEW_HEAD: ${{ steps.binding.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+          OPENAI_IDENTITY_PROVIDER_ID: ${{ vars.OPENAI_IDENTITY_PROVIDER_ID }}
+          OPENAI_SERVICE_ACCOUNT_ID: ${{ vars.OPENAI_SERVICE_ACCOUNT_ID }}
+          APPROVED_WINDOW_HEAD: ${{ vars.CITEWIRE_REVIEW_HEAD }}
+          REVIEW_WINDOW: ${{ secrets.REVIEW_WINDOW }}
+        run: node .github/scripts/product-review.mjs draft
+
+  dashboard-check:
+    if: (github.event.inputs.mode != '' || vars.CITEWIRE_REPORT_REHEARSAL == github.run_number) && github.repository == 'Openly-Useful/citewire' && github.repository_id == '1335526820' && github.event.repository.private == false && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    environment: citewire-agent
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: bc98828b9c732fedd3b267e41f23cbed9073d04b
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+      - name: Verify release binding
+        id: binding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CITEWIRE_BINDING_BASE: ${{ vars.CITEWIRE_BINDING_BASE }}
+        run: node .github/scripts/release-binding.mjs
+      - name: Check report slot
+        env:
+          CITEWIRE_CLOCK_KEY: ${{ secrets.CITEWIRE_CLOCK_KEY }}
+          CITEWIRE_REVIEW_HEAD: ${{ steps.binding.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+          REPORT_REHEARSAL: ${{ vars.CITEWIRE_REPORT_REHEARSAL }}
+        run: node .github/scripts/product-review.mjs dashboard-slot
+      - name: Validate protected dashboard
+        env:
+          REPORT_PASSWORD: ${{ secrets.CITEWIRE_REPORT_PASSWORD }}
+        run: node .github/scripts/report-check.mjs

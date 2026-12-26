@@ -19,8 +19,9 @@ function successfulJob(jobs,name,run) {
 }
 
 function reviewOutcome(jobs,run) {
-  const review = successfulJob(jobs,'product-review',run);
-  if (!review || !succeeded(unique(review.steps,'Check review window'))) return null;
+  const review = successfulJob(jobs,'bound / product-review',run);
+  if (!review || !succeeded(unique(review.steps,'Verify release binding')) ||
+      !succeeded(unique(review.steps,'Check review window'))) return null;
   const store = unique(review.steps,'Store and verify review');
   const hold = unique(review.steps,'Record review hold');
   if (store?.status!=='completed' || hold?.status!=='completed') return null;
@@ -118,8 +119,9 @@ export async function verify({event,triggerId,mode:requested,day:targetDay,sha,r
     const required = ['Verify public release, main CI and support counts','Check public activity',
       'Run independent regression fixtures without credentials'];
     if (!checks || !required.every(name=>succeeded(unique(checks.steps,name)))) return fail('public-unverified');
-    const dashboard = successfulJob(data.jobs,'dashboard-check',run);
-    if (!dashboard || !succeeded(unique(dashboard.steps,'Check report slot')) ||
+    const dashboard = successfulJob(data.jobs,'bound / dashboard-check',run);
+    if (!dashboard || !succeeded(unique(dashboard.steps,'Verify release binding')) ||
+        !succeeded(unique(dashboard.steps,'Check report slot')) ||
         !succeeded(unique(dashboard.steps,'Validate protected dashboard'))) return fail('dashboard-unverified');
     const review = reviewOutcome(data.jobs,run);
     if (!review || (clock==='rehearsal' && review!=='held')) return fail('review-unverified');

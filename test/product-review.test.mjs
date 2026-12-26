@@ -178,7 +178,7 @@ test('protected CLI steps read signed payloads privately and deny partial histor
     const result=spawnSync(process.execPath,['--require',stub,script,mode],{encoding:'utf8',env:{
       GITHUB_EVENT_PATH:event,GITHUB_OUTPUT:out,GITHUB_EVENT_NAME:'workflow_dispatch',
       GITHUB_SHA:sha,GITHUB_RUN_ID:'111',GITHUB_RUN_ATTEMPT:'1',GITHUB_RUN_NUMBER:'3',
-      CITEWIRE_REVIEW_HEAD:sha,CITEWIRE_CLOCK_KEY:clockKey,REVIEW_WINDOW:JSON.stringify(grant),
+      CITEWIRE_REVIEW_HEAD:sha,APPROVED_WINDOW_HEAD:sha,CITEWIRE_CLOCK_KEY:clockKey,REVIEW_WINDOW:JSON.stringify(grant),
       MAIN:sha,COUNT:'1',...overrides
     }});
     assert(![clockKey,inputs.proof].some(secret=>(result.stdout+result.stderr).includes(secret)));
@@ -236,13 +236,20 @@ test('manual identity check requires a reserved owner run on current main and ne
 });
 
 test('only the isolated review job can request identity and no static key is injected',()=>{
-  const yaml=readFileSync(new URL('../.github/workflows/operations.yml',import.meta.url),'utf8');
+  const caller=readFileSync(new URL('../.github/workflows/operations.yml',import.meta.url),'utf8');
+  const yaml=readFileSync(new URL('../.github/workflows/bound-review.yml',import.meta.url),'utf8');
+  assert.doesNotMatch(caller,/OPENAI_API_KEY|secrets: inherit/);
+  assert.doesNotMatch(caller.split('\n  bound:')[0],/id-token:|secrets\./);
+  assert.match(caller,/uses: Openly-Useful\/citewire\/\.github\/workflows\/bound-review\.yml@[0-9a-f]{40}\n/);
+  assert.equal(yaml.match(/ref: [0-9a-f]{40}\n/g)?.length,2);
+  assert.equal(yaml.match(/name: Verify release binding/g)?.length,2);
+  assert.equal(yaml.match(/APPROVED_WINDOW_HEAD: \$\{\{ vars\.CITEWIRE_REVIEW_HEAD \}\}/g)?.length,2);
   const [before,rest]=yaml.split('\n  product-review:');
   const [review,after]=rest.split('\n  dashboard-check:');
   assert.doesNotMatch(before+after,/id-token:|OPENAI_/);
   assert.doesNotMatch(yaml,/OPENAI_API_KEY/);
   assert.match(review,/id-token: write/);
   assert.match(review,/environment: citewire-agent/);
-  assert.match(review,/steps.window.outputs.state == 'hold' && inputs.mode == '' && github.actor == 'gioabreu' && vars.CITEWIRE_REPORT_REHEARSAL == github.run_number/);
+  assert.match(review,/steps.window.outputs.state == 'hold' && github.event.inputs.mode == '' && github.actor == 'gioabreu' && vars.CITEWIRE_REPORT_REHEARSAL == github.run_number/);
   assert.match(review,/product-review\.mjs identity/);
 });

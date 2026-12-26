@@ -23,6 +23,7 @@ on:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 
 jobs:
   verify-schedule:
@@ -32,9 +33,16 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          ref: bc98828b9c732fedd3b267e41f23cbed9073d04b
           persist-credentials: false
           sparse-checkout: .github/scripts
           sparse-checkout-cone-mode: false
+      - name: Verify release binding
+        id: binding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CITEWIRE_BINDING_BASE: ${{ vars.CITEWIRE_BINDING_BASE }}
+        run: node .github/scripts/release-binding.mjs
       - name: Verify operations receipt
         env:
           VERIFY_MODE: ${{ inputs.mode }}
@@ -42,5 +50,5 @@ jobs:
           SOURCE_EVENT: ${{ github.event.workflow_run.event }}
           SOURCE_ID: ${{ github.event.workflow_run.id }}
           GH_TOKEN: ${{ github.token }}
-          CITEWIRE_REVIEW_HEAD: ${{ vars.CITEWIRE_REVIEW_HEAD }}
+          CITEWIRE_REVIEW_HEAD: ${{ steps.binding.outputs.sha }}
         run: node .github/scripts/verify-schedule.mjs
