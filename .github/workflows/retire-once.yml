@@ -1,0 +1,53 @@
+name: One-time credential cleanup
+
+on:
+  push:
+    branches: [citewire-retire-once]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  preflight:
+    if: >-
+      github.repository == 'Openly-Useful/citewire' && github.repository_id == '1335526820' &&
+      github.repository_owner_id == '316745629' && github.event.repository.private == false &&
+      github.ref == 'refs/heads/citewire-retire-once' && github.event.created == true &&
+      github.actor_id == '117056626' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Exercise isolated fixtures
+        run: node --test .github/cleanup/retirement.test.mjs
+      - name: Check read access and historical receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CITEWIRE_REVIEW_HEAD: ${{ vars.CITEWIRE_REVIEW_HEAD }}
+          CITEWIRE_BINDING_BASE: ${{ vars.CITEWIRE_BINDING_BASE }}
+        run: node .github/cleanup/retirement.mjs preflight
+
+  cleanup:
+    needs: preflight
+    if: github.run_attempt == '1' && needs.preflight.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: citewire-retire-once
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/cleanup
+          sparse-checkout-cone-mode: false
+      - name: Discard temporary credential and verify retirement
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CITEWIRE_REVIEW_HEAD: ${{ vars.CITEWIRE_REVIEW_HEAD }}
+          CITEWIRE_BINDING_BASE: ${{ vars.CITEWIRE_BINDING_BASE }}
+          CLEANUP_TOKEN: ${{ secrets.CLEANUP_TOKEN }}
+        run: node .github/cleanup/retirement.mjs cleanup
