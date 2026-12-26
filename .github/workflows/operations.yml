@@ -48,10 +48,16 @@ jobs:
         run: node .github/scripts/product-review.mjs activity
       - name: Run independent regression fixtures without credentials
         if: always() && !cancelled()
-        run: node --test test/report-check.test.mjs test/continuity.test.mjs test/verify-schedule.test.mjs test/product-review.test.mjs test/operations.test.mjs test/insights.test.mjs test/provider-reliability.test.mjs hosting/transport.test.mjs hosting/clock.test.mjs
+        run: node --test test/report-check.test.mjs test/continuity.test.mjs test/verify-schedule.test.mjs test/product-review.test.mjs test/review-identity.test.mjs test/operations.test.mjs test/insights.test.mjs test/provider-reliability.test.mjs hosting/transport.test.mjs hosting/clock.test.mjs
 
   product-review:
     needs: public-checks
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      pull-requests: read
+      id-token: write
     if: github.repository == 'Openly-Useful/citewire' && github.repository_id == '1335526820' && github.event.repository.private == false && github.ref == 'refs/heads/main' && github.run_attempt == 1 && vars.CITEWIRE_REVIEW_HEAD == github.sha
     environment: citewire-agent
     runs-on: ubuntu-latest
@@ -73,13 +79,23 @@ jobs:
       - name: Record review hold
         if: steps.window.outputs.state == 'hold'
         run: echo "::notice::Public checks completed without an AI request."
+      - name: Verify short-lived review identity
+        if: steps.window.outputs.state == 'hold' && inputs.mode == '' && github.actor == 'gioabreu' && vars.CITEWIRE_REPORT_REHEARSAL == github.run_number
+        env:
+          CITEWIRE_REVIEW_HEAD: ${{ vars.CITEWIRE_REVIEW_HEAD }}
+          REPORT_REHEARSAL: ${{ vars.CITEWIRE_REPORT_REHEARSAL }}
+          GH_TOKEN: ${{ github.token }}
+          OPENAI_IDENTITY_PROVIDER_ID: ${{ vars.OPENAI_IDENTITY_PROVIDER_ID }}
+          OPENAI_SERVICE_ACCOUNT_ID: ${{ vars.OPENAI_SERVICE_ACCOUNT_ID }}
+        run: node .github/scripts/product-review.mjs identity
       - name: Store and verify review
         if: steps.window.outputs.state == 'ready' || steps.window.outputs.state == 'ending'
         env:
           CITEWIRE_CLOCK_KEY: ${{ secrets.CITEWIRE_CLOCK_KEY }}
           CITEWIRE_REVIEW_HEAD: ${{ vars.CITEWIRE_REVIEW_HEAD }}
           GH_TOKEN: ${{ github.token }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_IDENTITY_PROVIDER_ID: ${{ vars.OPENAI_IDENTITY_PROVIDER_ID }}
+          OPENAI_SERVICE_ACCOUNT_ID: ${{ vars.OPENAI_SERVICE_ACCOUNT_ID }}
           REVIEW_WINDOW: ${{ secrets.REVIEW_WINDOW }}
         run: node .github/scripts/product-review.mjs draft
 

@@ -3,6 +3,7 @@ import {createHmac,timingSafeEqual} from 'node:crypto';
 import {appendFileSync,readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {observe} from './operations.mjs';
+import {reviewToken} from './review-identity.mjs';
 
 const day = 86400000;
 const date = t => new Date(t).toISOString().slice(0,10);
@@ -161,9 +162,9 @@ export function snapshot(rows,now) {
 const endpoint = 'https://api.openai.com/v1/responses';
 const output = r => r.output?.find(x=>x.type==='message' && x.role==='assistant')
   ?.content?.find(x=>x.type==='output_text')?.text;
-export async function draft({key,run,grant,now,completed,facts,rows,clock=Date.now,request=fetch}) {
+export async function draft({issueToken,run,grant,now,completed,facts,rows,clock=Date.now,request=fetch}) {
   const {version,issues,pulls,truncated} = facts;
-  if (!key || !allowed(run,grant,now) || truncated!==false || !count(issues) || !count(pulls) ||
+  if (typeof issueToken!=='function' || !allowed(run,grant,now) || truncated!==false || !count(issues) || !count(pulls) ||
       !/^\d{1,10}\.\d{1,10}\.\d{1,10}$/.test(version) || typeof version!=='string') return 'blocked';
   const due = periods(now,completed);
   if (!due.includes('daily/'+eastern(now))) return 'blocked';
@@ -172,10 +173,13 @@ export async function draft({key,run,grant,now,completed,facts,rows,clock=Date.n
   const body = JSON.stringify({model:'gpt-5.4-mini-2026-03-17',store:true,tools:[],
     reasoning:{effort:'none'},text:{verbosity:'low'},max_output_tokens:900,input,
     instructions:'Write a private CiteWire brief in at most 160 words total. One short bullet per requested period only. Daily: date, rehearsal status, aligned GitHub/npm/MCP versions, green main CI, compare new issue and PR counts when known. Suggest a timeout recovery fix for this news MCP server with no silent retries, acceptance test and rollback. Only if weekly is listed: one first-search experiment, channel, metric and stop rule. Only if monthly is listed: evidence needed to weigh managed support vs open source. Preserve MIT, opt-in reporting and attribution. Never infer users, revenue or traffic or claim actions.'});
-  const options = {headers:{authorization:'Bearer '+key,'content-type':'application/json'},redirect:'error'};
-  const instant = clock();
-  if (!allowed(run,grant,instant) || instant<now || instant-now>240000 ||
-      eastern(instant)!==eastern(now) || Buffer.byteLength(body)>2400) return 'blocked';
+  const timely=t=>allowed(run,grant,t) && t>=now && t-now<=240000 && eastern(t)===eastern(now);
+  const start=clock();
+  if (!timely(start) || Buffer.byteLength(body)>2400) return 'blocked';
+  const token=await issueToken();
+  const instant=clock();
+  if (!token || instant<start || !timely(instant)) return 'blocked';
+  const options = {headers:{authorization:'Bearer '+token,'content-type':'application/json'},redirect:'error'};
   const response = await request(endpoint,{...options,method:'POST',body,signal:AbortSignal.timeout(45000)});
   if (!response.ok) return 'rejected';
   const result = await response.json();
@@ -242,10 +246,21 @@ async function main(env) {
   const facts = await observe(env.GH_TOKEN);
   const rows = await recentRows(read,now);
   if ((await read('/commits/main')).sha!==run.sha) return 'blocked';
-  return draft({key:env.OPENAI_API_KEY,run,grant,now,completed,facts,rows});
+  return draft({issueToken:()=>reviewToken(env),run,grant,now,completed,facts,rows});
 }
 
 async function execute(mode,env) {
+  if (mode==='identity') {
+    // Exercise only the token exchange in an explicitly reserved manual slot.
+    const now=Date.now();
+    const run=await clockRun(env,now);
+    if (run.event!=='workflow_dispatch' || env.GITHUB_ACTOR!=='gioabreu' ||
+        !reportDue(run,[],now,env.REPORT_REHEARSAL) ||
+        (await githubRead(env)('/commits/main')).sha!==run.sha) throw Error();
+    await reviewToken(env);
+    console.log('Verified temporary Responses permissions. No model request.');
+    return;
+  }
   if (mode==='window') {
     const now=Date.now();
     const state = windowState(await clockRun(env,now),reviewWindow(env),now);

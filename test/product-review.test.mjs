@@ -51,7 +51,7 @@ test('compare two closed weeks without sending user text, unknown coverage stays
 test('one bounded request, read back exact stored result, never retry uncertain outcomes',async()=>{
   const data={id:'resp_test',status:'completed',usage:{input_tokens:500,output_tokens:200},
     output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'private draft'}]}]};
-  const args={key:'fixture',run,now,grant,facts:{...facts,title:'untrusted'},rows:[],completed:[]};
+  const args={issueToken:async()=>'fixture',run,now,grant,facts:{...facts,title:'untrusted'},rows:[],completed:[]};
   for(const outcome of ['ok','denied','mismatch','quota','expired']){
     const calls=[];
     const result=await draft({...args,clock:()=>outcome==='expired'?grant.until:now,request:async(url,init)=>{
@@ -71,7 +71,7 @@ test('one bounded request, read back exact stored result, never retry uncertain 
   }
 });
 test('distinguish output exhaustion from missing text or unsafe receipts without echoing data',async()=>{
-  const args={key:'fixture',run,now,grant,facts,rows:[],completed:[],clock:()=>now};
+  const args={issueToken:async()=>'fixture',run,now,grant,facts,rows:[],completed:[],clock:()=>now};
   const base={id:'resp_test',status:'completed',usage:{input_tokens:470,output_tokens:100},
     output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'draft'}]}]};
   for(const [changes,want] of [
@@ -105,7 +105,7 @@ test('any competing scheduled attempt blocks the day even before it has a write 
 });
 test('manual dispatch, reruns and midnight rollover cannot send a request even via draft',async()=>{
   let calls=0;
-  const args={key:'fixture',run,now,grant,facts,rows:[],completed:[],clock:()=>now,
+  const args={issueToken:async()=>'fixture',run,now,grant,facts,rows:[],completed:[],clock:()=>now,
     request:async()=>{calls++;return {ok:false}}};
   for(const changes of [{event:'workflow_dispatch'},{attempt:2}]){
     assert.equal(await draft({...args,run:{...run,...changes}}),'blocked');
@@ -190,4 +190,59 @@ test('protected CLI steps read signed payloads privately and deny partial histor
     assert.deepEqual(invoke(mode,{COUNT:'2'}),[1,'']);
     assert.deepEqual(invoke(mode,{MAIN:'b'.repeat(40)}),[1,'']);
   }
+});
+
+test('manual identity check requires a reserved owner run on current main and never calls a model',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'citewire-identity-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const event=join(dir,'event.json'),stub=join(dir,'transport.cjs');
+  const script=fileURLToPath(new URL('../.github/scripts/product-review.mjs',import.meta.url));
+  writeFileSync(stub,`
+    let exchanges=0;
+    global.fetch=async (url,options)=>{
+      const {hostname,pathname}=new URL(url);
+      if(hostname==='api.github.com' && pathname.endsWith('/commits/main'))return Response.json({sha:process.env.MAIN});
+      if(hostname==='pipelines.actions.githubusercontent.com')return Response.json({value:'issuer.fixture.jwt'});
+      if(hostname==='auth.openai.com' && pathname==='/oauth/token'){
+        if(++exchanges!==1 || process.env.DENY)process.exit(9);
+        return Response.json({access_token:'short-lived-fixture',token_type:'Bearer',
+          issued_token_type:'urn:ietf:params:oauth:token-type:access_token',
+          expires_at:Math.floor(Date.now()/1000)+300,expires_in:300,scope:'api.responses.read api.responses.write'});
+      }
+      process.exit(9);
+    };
+    process.on('exit',()=>{if(!process.exitCode && exchanges!==1)process.exitCode=9});
+  `);
+  function invoke(changes={},inputs={}){
+    writeFileSync(event,JSON.stringify({inputs}));
+    const result=spawnSync(process.execPath,['--require',stub,script,'identity'],{encoding:'utf8',env:{
+      GITHUB_EVENT_PATH:event,GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REF:'refs/heads/main',
+      GITHUB_SHA:sha,GITHUB_RUN_ID:'111',GITHUB_RUN_ATTEMPT:'1',GITHUB_RUN_NUMBER:'3',
+      CITEWIRE_REVIEW_HEAD:sha,MAIN:sha,GITHUB_ACTOR:'gioabreu',REPORT_REHEARSAL:'3',
+      GITHUB_REPOSITORY:'Openly-Useful/citewire',GITHUB_REPOSITORY_ID:'1335526820',GITHUB_REPOSITORY_OWNER_ID:'316745629',
+      GITHUB_WORKFLOW_REF:'Openly-Useful/citewire/.github/workflows/operations.yml@refs/heads/main',
+      GITHUB_REF_PROTECTED:'true',GITHUB_ACTIONS:'true',RUNNER_ENVIRONMENT:'github-hosted',
+      ACTIONS_ID_TOKEN_REQUEST_URL:'https://pipelines.actions.githubusercontent.com/one/idtoken',
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN:'runner-fixture',OPENAI_IDENTITY_PROVIDER_ID:'idp_example',
+      OPENAI_SERVICE_ACCOUNT_ID:'svcacct_example',...changes
+    }});
+    assert.doesNotMatch(result.stdout+result.stderr,/fixture/);
+    return result.status;
+  }
+  assert.equal(invoke(),0);
+  for(const changes of [{MAIN:'b'.repeat(40)},{REPORT_REHEARSAL:'4'},{GITHUB_ACTOR:'other'},{GITHUB_RUN_ATTEMPT:'2'}])
+    assert.equal(invoke({...changes,DENY:'1'}),1);
+  assert.equal(invoke({DENY:'1'},{proof:'bad'}),1);
+});
+
+test('only the isolated review job can request identity and no static key is injected',()=>{
+  const yaml=readFileSync(new URL('../.github/workflows/operations.yml',import.meta.url),'utf8');
+  const [before,rest]=yaml.split('\n  product-review:');
+  const [review,after]=rest.split('\n  dashboard-check:');
+  assert.doesNotMatch(before+after,/id-token:|OPENAI_/);
+  assert.doesNotMatch(yaml,/OPENAI_API_KEY/);
+  assert.match(review,/id-token: write/);
+  assert.match(review,/environment: citewire-agent/);
+  assert.match(review,/steps.window.outputs.state == 'hold' && inputs.mode == '' && github.actor == 'gioabreu' && vars.CITEWIRE_REPORT_REHEARSAL == github.run_number/);
+  assert.match(review,/product-review\.mjs identity/);
 });
